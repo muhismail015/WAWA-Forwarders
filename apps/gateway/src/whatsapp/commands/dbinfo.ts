@@ -5,7 +5,6 @@ import { isGroupMessage } from "../../utils/checkGroup.js";
 export async function dbinfo(sock: any, msg: any, text: string) {
   if (!isGroupMessage(msg)) return;
   if (text !== ".dbinfo") return;
-
   const info: any = getDbInfo();
 
   const size = fs.statSync("data/session.db").size;

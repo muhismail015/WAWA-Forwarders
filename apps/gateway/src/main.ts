@@ -1,6 +1,9 @@
 import { clearOldMessages, clearOldRawMessages } from "./database/messages.js";
 import { createClient } from "./whatsapp/client.js";
 import { registerEvents } from "./whatsapp/event.js";
+import moment from "moment-timezone";
+moment.locale("id");
+moment.tz.setDefault("Asia/Jakarta");
 
 async function start() {
   const sock = await createClient();

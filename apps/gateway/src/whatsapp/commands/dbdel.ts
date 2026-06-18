@@ -3,7 +3,7 @@ import { isGroupMessage } from "../../utils/checkGroup.js";
 
 export async function dbdel(sock: any, msg: any, text: string) {
   if (!isGroupMessage(msg)) return;
-  if (text !== ".dbdel") return;
+  if (!text.startsWith(".dbdel")) return;
 
   const id = text.split(" ")[1];
 
