@@ -14,6 +14,9 @@ export function registerEvents(sock: any) {
       msg.message.extendedTextMessage?.text ||
       msg.message.imageMessage?.caption ||
       msg.message.videoMessage?.caption ||
+      msg.message?.documentWithCaptionMessage?.message?.documentMessage
+        ?.caption ||
+      msg.message.documentMessage?.caption ||
       "";
 
     for (const command of commands) {
