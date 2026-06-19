@@ -4,6 +4,7 @@ import moment from "moment";
 import { saveMessage, getMessageById } from "../../database/messages.js";
 import downloadMedia from "../../utils/downloadMediaMessage.js";
 import getContextInfo from "../../utils/getContextInfo.js";
+import { addToQueue } from "../../queue/messageQueue.js";
 
 export async function forwarder(sock: any, msg: any, text: string) {
   const jid = msg.key.remoteJid;
@@ -26,7 +27,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
   // 1. FORWARD PRIVATE → GROUP
   // ======================================================
   if (!isGroup && !msg.key.fromMe) {
-    let sent;
+    let sent: any;
     const forwardHeader =
       `📩 *Pesan Dari :* ${name !== "_Unknown_" ? `Kak ${name}` : "_Unknown_"}\n` +
       `📞 *No.WA :* ${number}\n` +
@@ -36,45 +37,53 @@ export async function forwarder(sock: any, msg: any, text: string) {
     switch (messageType) {
       case "conversation":
       case "extendedTextMessage":
-        sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-          text: `${forwardHeader}\n\n${text}`,
+        await addToQueue(async () => {
+          sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
+            text: `${forwardHeader}\n\n${text}`,
+          });
         });
         break;
 
       case "imageMessage": {
         const buffer = await downloadMedia(sock, msg);
 
-        sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-          image: buffer,
-          caption:
-            `${forwardHeader}\n\n` + (msg.message.imageMessage.caption || ""),
+        await addToQueue(async () => {
+          sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
+            image: buffer,
+            caption:
+              `${forwardHeader}\n\n` + (msg.message.imageMessage.caption || ""),
+          });
         });
-
         break;
       }
 
       case "videoMessage": {
         const buffer = await downloadMedia(sock, msg);
 
-        sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-          video: buffer,
-          caption:
-            `${forwardHeader}\n\n` + (msg.message.videoMessage.caption || ""),
+        await addToQueue(async () => {
+          sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
+            video: buffer,
+            caption:
+              `${forwardHeader}\n\n` + (msg.message.videoMessage.caption || ""),
+          });
         });
-
         break;
       }
 
       case "audioMessage": {
         const buffer = await downloadMedia(sock, msg);
 
-        await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-          text: forwardHeader,
+        await addToQueue(async () => {
+          await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
+            text: forwardHeader,
+          });
         });
 
-        sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-          audio: buffer,
-          ptt: msg.message.audioMessage.ptt || false,
+        await addToQueue(async () => {
+          sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
+            audio: buffer,
+            ptt: msg.message.audioMessage.ptt || false,
+          });
         });
 
         break;
@@ -83,18 +92,20 @@ export async function forwarder(sock: any, msg: any, text: string) {
       case "messageContextInfo": {
         const buffer = await downloadMedia(sock, msg);
 
-        sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-          document: buffer,
-          fileName:
-            msg.message?.documentWithCaptionMessage?.message?.documentMessage
-              ?.fileName,
-          mimetype:
-            msg.message?.documentWithCaptionMessage?.message?.documentMessage
-              ?.mimetype,
-          caption:
-            `${forwardHeader}\n\n` +
-            (msg.message?.documentWithCaptionMessage?.message?.documentMessage
-              ?.caption || ""),
+        await addToQueue(async () => {
+          sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
+            document: buffer,
+            fileName:
+              msg.message?.documentWithCaptionMessage?.message?.documentMessage
+                ?.fileName,
+            mimetype:
+              msg.message?.documentWithCaptionMessage?.message?.documentMessage
+                ?.mimetype,
+            caption:
+              `${forwardHeader}\n\n` +
+              (msg.message?.documentWithCaptionMessage?.message?.documentMessage
+                ?.caption || ""),
+          });
         });
 
         break;
@@ -103,51 +114,62 @@ export async function forwarder(sock: any, msg: any, text: string) {
       case "documentMessage": {
         const buffer = await downloadMedia(sock, msg);
 
-        sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-          document: buffer,
-          fileName: msg.message.documentMessage.fileName,
-          mimetype: msg.message.documentMessage.mimetype,
-          caption:
-            `${forwardHeader}\n\n` +
-            (msg.message.documentMessage.caption || ""),
+        await addToQueue(async () => {
+          sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
+            document: buffer,
+            fileName: msg.message.documentMessage.fileName,
+            mimetype: msg.message.documentMessage.mimetype,
+            caption:
+              `${forwardHeader}\n\n` +
+              (msg.message.documentMessage.caption || ""),
+          });
         });
 
         break;
       }
 
       case "contactMessage":
-        await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-          text: forwardHeader + `\n> Mengirim kontak...,`,
+        await addToQueue(async () => {
+          await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
+            text: forwardHeader + `\n> Mengirim kontak...,`,
+          });
         });
 
-        sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-          contacts: {
-            displayName: msg.message.contactMessage.displayName,
-            contacts: [
-              {
-                vcard: msg.message.contactMessage.vcard,
-              },
-            ],
-          },
+        await addToQueue(async () => {
+          sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
+            contacts: {
+              displayName: msg.message.contactMessage.displayName,
+              contacts: [
+                {
+                  vcard: msg.message.contactMessage.vcard,
+                },
+              ],
+            },
+          });
         });
         break;
 
       case "locationMessage":
-        sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-          location: {
-            degreesLatitude: msg.message.locationMessage.degreesLatitude,
-            degreesLongitude: msg.message.locationMessage.degreesLongitude,
-          },
+        await addToQueue(async () => {
+          sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
+            location: {
+              degreesLatitude: msg.message.locationMessage.degreesLatitude,
+              degreesLongitude: msg.message.locationMessage.degreesLongitude,
+            },
+          });
         });
         break;
 
       case "liveLocationMessage":
-        sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-          location: {
-            degreesLatitude: msg.message.liveLocationMessage.degreesLatitude,
+        await addToQueue(async () => {
+          sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
+            location: {
+              degreesLatitude: msg.message.liveLocationMessage.degreesLatitude,
 
-            degreesLongitude: msg.message.liveLocationMessage.degreesLongitude,
-          },
+              degreesLongitude:
+                msg.message.liveLocationMessage.degreesLongitude,
+            },
+          });
         });
         break;
 
@@ -242,70 +264,80 @@ export async function forwarder(sock: any, msg: any, text: string) {
   switch (adminMessageType) {
     case "extendedTextMessage":
     case "conversation":
-      await sock.sendMessage(
-        original.user_jid,
-        {
-          text: `${parsed.message}\n\n-${parsed.admin}`,
-          linkPreview: true,
-        },
-        quotedOption,
-      );
+      await addToQueue(async () => {
+        await sock.sendMessage(
+          original.user_jid,
+          {
+            text: `${parsed.message}\n\n-${parsed.admin}`,
+            linkPreview: true,
+          },
+          quotedOption,
+        );
+      });
       break;
 
     case "imageMessage": {
       const buffer = await downloadMedia(sock, msg);
 
-      await sock.sendMessage(
-        original.user_jid,
-        {
-          image: buffer,
-          caption: `${parsed.message}\n\n-${parsed.admin}`,
-        },
-        quotedOption,
-      );
+      await addToQueue(async () => {
+        await sock.sendMessage(
+          original.user_jid,
+          {
+            image: buffer,
+            caption: `${parsed.message}\n\n-${parsed.admin}`,
+          },
+          quotedOption,
+        );
+      });
       break;
     }
 
     case "videoMessage": {
       const buffer = await downloadMedia(sock, msg);
 
-      await sock.sendMessage(
-        original.user_jid,
-        {
-          video: buffer,
-          caption: `${parsed.message}\n\n-${parsed.admin}`,
-        },
-        quotedOption,
-      );
+      await addToQueue(async () => {
+        await sock.sendMessage(
+          original.user_jid,
+          {
+            video: buffer,
+            caption: `${parsed.message}\n\n-${parsed.admin}`,
+          },
+          quotedOption,
+        );
+      });
       break;
     }
 
     case "audioMessage": {
       const buffer = await downloadMedia(sock, msg);
 
-      await sock.sendMessage(
-        original.user_jid,
-        {
-          audio: buffer,
-          ptt: msg.message.audioMessage.ptt,
-        },
-        quotedOption,
-      );
+      await addToQueue(async () => {
+        await sock.sendMessage(
+          original.user_jid,
+          {
+            audio: buffer,
+            ptt: msg.message.audioMessage.ptt,
+          },
+          quotedOption,
+        );
+      });
       break;
     }
 
     case "messageContextInfo": {
       const buffer = await downloadMedia(sock, msg);
 
-      await sock.sendMessage(original.user_jid, {
-        document: buffer,
-        fileName:
-          msg.message?.documentWithCaptionMessage?.message?.documentMessage
-            ?.fileName,
-        mimetype:
-          msg.message?.documentWithCaptionMessage?.message?.documentMessage
-            ?.mimetype,
-        caption: `${parsed.message}\n\n-${parsed.admin}`,
+      await addToQueue(async () => {
+        await sock.sendMessage(original.user_jid, {
+          document: buffer,
+          fileName:
+            msg.message?.documentWithCaptionMessage?.message?.documentMessage
+              ?.fileName,
+          mimetype:
+            msg.message?.documentWithCaptionMessage?.message?.documentMessage
+              ?.mimetype,
+          caption: `${parsed.message}\n\n-${parsed.admin}`,
+        });
       });
 
       break;
@@ -314,67 +346,75 @@ export async function forwarder(sock: any, msg: any, text: string) {
     case "documentMessage": {
       const buffer = await downloadMedia(sock, msg);
 
-      await sock.sendMessage(
-        original.user_jid,
-        {
-          document: buffer,
-          fileName: msg.message.documentMessage.fileName,
-          mimetype: msg.message.documentMessage.mimetype,
-          caption: `${parsed.message}\n\n-${parsed.admin}`,
-        },
-        quotedOption,
-      );
+      await addToQueue(async () => {
+        await sock.sendMessage(
+          original.user_jid,
+          {
+            document: buffer,
+            fileName: msg.message.documentMessage.fileName,
+            mimetype: msg.message.documentMessage.mimetype,
+            caption: `${parsed.message}\n\n-${parsed.admin}`,
+          },
+          quotedOption,
+        );
+      });
       break;
     }
 
     case "locationMessage":
-      await sock.sendMessage(
-        original.user_jid,
-        {
-          location: {
-            degreesLatitude: msg.message.locationMessage.degreesLatitude,
+      await addToQueue(async () => {
+        await sock.sendMessage(
+          original.user_jid,
+          {
+            location: {
+              degreesLatitude: msg.message.locationMessage.degreesLatitude,
 
-            degreesLongitude: msg.message.locationMessage.degreesLongitude,
+              degreesLongitude: msg.message.locationMessage.degreesLongitude,
+            },
           },
-        },
-        quotedOption,
-      );
+          quotedOption,
+        );
+      });
       break;
 
     case "contactsArrayMessage":
-      await sock.sendMessage(
-        original.user_jid,
-        {
-          contacts: {
-            displayName: msg.message.contactsArrayMessage.displayName,
+      await addToQueue(async () => {
+        await sock.sendMessage(
+          original.user_jid,
+          {
+            contacts: {
+              displayName: msg.message.contactsArrayMessage.displayName,
 
-            contacts: msg.message.contactsArrayMessage.contacts.map(
-              (d: any) => ({
-                vcard: d.vcard,
-              }),
-            ),
+              contacts: msg.message.contactsArrayMessage.contacts.map(
+                (d: any) => ({
+                  vcard: d.vcard,
+                }),
+              ),
+            },
           },
-        },
-        quotedOption,
-      );
+          quotedOption,
+        );
+      });
       break;
 
     case "contactMessage":
-      await sock.sendMessage(
-        original.user_jid,
-        {
-          contacts: {
-            displayName: msg.message.contactMessage.displayName,
+      await addToQueue(async () => {
+        await sock.sendMessage(
+          original.user_jid,
+          {
+            contacts: {
+              displayName: msg.message.contactMessage.displayName,
 
-            contacts: [
-              {
-                vcard: msg.message.contactMessage.vcard,
-              },
-            ],
+              contacts: [
+                {
+                  vcard: msg.message.contactMessage.vcard,
+                },
+              ],
+            },
           },
-        },
-        quotedOption,
-      );
+          quotedOption,
+        );
+      });
       break;
   }
 
