@@ -46,4 +46,14 @@ export function registerEvents(sock: any) {
       }
     },
   );
+
+  sock.ev.on("call", async (calls: any) => {
+    for (const call of calls) {
+      if (call.status === "offer") {
+        await sock.rejectCall(call.id, call.from);
+
+        console.log(`📞 Menolak panggilan dari ${call.from}`);
+      }
+    }
+  });
 }
