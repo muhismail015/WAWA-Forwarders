@@ -6,9 +6,15 @@ moment.locale("id");
 moment.tz.setDefault("Asia/Jakarta");
 
 async function start() {
+  console.log("🚀 Memulai WhatsApp Bot...");
   const sock = await createClient();
   registerEvents(sock);
 }
+
+process.on("restart", () => {
+  console.log("🔄 Melakukan restart koneksi...");
+  start();
+});
 
 start();
 
