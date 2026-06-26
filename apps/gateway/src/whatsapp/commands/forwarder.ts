@@ -5,6 +5,7 @@ import { saveMessage, getMessageById } from "../../database/messages.js";
 import downloadMedia from "../../utils/downloadMediaMessage.js";
 import getContextInfo from "../../utils/getContextInfo.js";
 import { addToQueue } from "../../queue/messageQueue.js";
+import { isWhitelisted } from "../../database/whitelist.js";
 
 export async function forwarder(sock: any, msg: any, text: string) {
   const jid = msg.key.remoteJid;
@@ -34,6 +35,23 @@ export async function forwarder(sock: any, msg: any, text: string) {
       `📅 *Hari/Tgl :* ${date}\n` +
       `─────────────────`;
 
+    const handleSave = (sentMessage: any) => {
+      if (sentMessage?.key?.id) {
+        saveMessage({
+          waMessageId: sentMessage.key.id,
+          userJid: jid!,
+          name,
+          number,
+          originalText: text,
+          groupMessage: forwardHeader,
+          rawMsg: JSON.stringify(msg),
+        });
+        // console.log(`✅ BERHASIL SIMPAN KE DB: ${sentMessage.key.id}`);
+      } else {
+        // console.log("⚠️ GAGAL SIMPAN: sentMessage atau ID kosong");
+      }
+    };
+
     switch (messageType) {
       case "conversation":
       case "extendedTextMessage":
@@ -41,6 +59,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
           sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
             text: `${forwardHeader}\n\n${text}`,
           });
+          handleSave(sent);
         });
         break;
 
@@ -53,6 +72,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
             caption:
               `${forwardHeader}\n\n` + (msg.message.imageMessage.caption || ""),
           });
+          handleSave(sent);
         });
         break;
       }
@@ -66,6 +86,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
             caption:
               `${forwardHeader}\n\n` + (msg.message.videoMessage.caption || ""),
           });
+          handleSave(sent);
         });
         break;
       }
@@ -78,14 +99,13 @@ export async function forwarder(sock: any, msg: any, text: string) {
             text: forwardHeader,
           });
         });
-
         await addToQueue(async () => {
           sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
             audio: buffer,
             ptt: msg.message.audioMessage.ptt || false,
           });
+          handleSave(sent);
         });
-
         break;
       }
 
@@ -106,8 +126,8 @@ export async function forwarder(sock: any, msg: any, text: string) {
               (msg.message?.documentWithCaptionMessage?.message?.documentMessage
                 ?.caption || ""),
           });
+          handleSave(sent);
         });
-
         break;
       }
 
@@ -123,8 +143,8 @@ export async function forwarder(sock: any, msg: any, text: string) {
               `${forwardHeader}\n\n` +
               (msg.message.documentMessage.caption || ""),
           });
+          handleSave(sent);
         });
-
         break;
       }
 
@@ -134,7 +154,6 @@ export async function forwarder(sock: any, msg: any, text: string) {
             text: forwardHeader + `\n> Mengirim kontak...,`,
           });
         });
-
         await addToQueue(async () => {
           sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
             contacts: {
@@ -146,6 +165,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
               ],
             },
           });
+          handleSave(sent);
         });
         break;
 
@@ -157,6 +177,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
               degreesLongitude: msg.message.locationMessage.degreesLongitude,
             },
           });
+          handleSave(sent);
         });
         break;
 
@@ -170,6 +191,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
                 msg.message.liveLocationMessage.degreesLongitude,
             },
           });
+          handleSave(sent);
         });
         break;
 
@@ -183,29 +205,38 @@ export async function forwarder(sock: any, msg: any, text: string) {
       //     `(${messageType})`,
       // });
     }
-
-    // const sent = await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-    //   text: forwardHeader,
-    // });
-
-    // SIMPAN BASED ON TEXT (STABLE UNTUK QUOTED REPLY)
-    if (sent?.key?.id) {
-      saveMessage({
-        waMessageId: sent.key.id,
-        userJid: jid!,
-        name,
-        number,
-        originalText: text,
-        groupMessage: forwardHeader,
-        rawMsg: JSON.stringify(msg),
-      });
-    }
   }
 
   // ======================================================
   // 2. HANDLE REPLY ADMIN (.rep)
   // ======================================================
 
+  const senderNumber = msg.key.participantAlt?.split("@")[0] || "-";
+
+  if (isGroup && jid === CONFIG.TARGET_GROUP_JID) {
+    if (!isWhitelisted(senderNumber)) {
+      // Jika yang mengirim pesan di grup itu BUKAN nomor whitelist, langsung abaikan atau beri peringatan
+      // console.log(`🚫 Akses ditolak untuk non-whitelist: ${senderNumber}`);
+
+      if (text.startsWith(".rep")) {
+        await sock.sendMessage(jid, { react: { text: "🚫", key: msg.key } });
+        await addToQueue(async () => {
+          await sock.sendMessage(
+            jid,
+            {
+              text: "⚠️ Anda tidak masuk daftar Whitelist, akses ditolak.",
+            },
+            { quoted: msg },
+          );
+        });
+      }
+      return;
+    }
+  }
+
+  // ======================================================
+  // 3. LOGIKA PROSES REPLY (Hanya dijalankan oleh nomor Whitelist)
+  // ======================================================
   const adminMessageType = Object.keys(msg.message ?? {})[0] ?? "";
 
   let parsed = {
@@ -213,6 +244,13 @@ export async function forwarder(sock: any, msg: any, text: string) {
     admin: "admin",
   };
 
+  const context = getContextInfo(msg);
+  if (!context?.quotedMessage) {
+    // console.log("❌ NO QUOTED MESSAGE");
+    return;
+  }
+
+  // Jalankan parseRep hanya untuk tipe pesan teks standar
   if (
     ![
       "contactMessage",
@@ -223,22 +261,14 @@ export async function forwarder(sock: any, msg: any, text: string) {
     ].includes(adminMessageType)
   ) {
     const result = parseRep(text);
-
-    if (!result) return;
-
+    if (!result) return; // Jika teks biasa tapi bukan format .rep, abaikan
     parsed = result;
-  }
-
-  const context = getContextInfo(msg);
-  if (!context?.quotedMessage) {
-    console.log("❌ NO QUOTED MESSAGE");
-    return;
   }
 
   const replyId = context?.stanzaId;
 
   if (!replyId) {
-    console.log("❌ NO REPLY ID");
+    // console.log("❌ NO REPLY ID");
     return;
   }
 
@@ -251,13 +281,25 @@ export async function forwarder(sock: any, msg: any, text: string) {
     : undefined;
 
   if (!original) {
-    console.log("❌ NOT FOUND IN DB");
-    await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-      react: {
-        text: "❌",
-        key: msg.key,
-      },
-    });
+    const isCommand =
+      text.startsWith(".rep") ||
+      (msg.message?.[adminMessageType]?.caption || "").startsWith(".rep");
+
+    if (isCommand) {
+      await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
+        react: { text: "❌", key: msg.key },
+      });
+
+      await addToQueue(async () => {
+        await sock.sendMessage(
+          jid,
+          {
+            text: "⚠️ History pesan tidak ada/dihapus, tidak dapat membalas pesan ini.",
+          },
+          { quoted: msg },
+        );
+      });
+    }
     return;
   }
 
