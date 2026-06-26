@@ -1,5 +1,9 @@
 import { DisconnectReason } from "baileys";
-import { commands } from "./commands/index.js";
+import { commandsMap } from "./commands/index.js";
+import qrcode from "qrcode-terminal";
+import { forwarder } from "./commands/forwarder.js";
+import { isWhitelisted } from "../database/whitelist.js";
+import { addToQueue } from "../queue/messageQueue.js";
 
 export function registerEvents(sock: any) {
   sock.ev.on("messages.upsert", async ({ messages }: { messages: any[] }) => {
@@ -19,29 +23,91 @@ export function registerEvents(sock: any) {
       msg.message.documentMessage?.caption ||
       "";
 
-    for (const command of commands) {
-      await command(sock, msg, text);
+    const args = text.trim().split(" ");
+    const command = args[0].toLowerCase();
+
+    // 1. Jalankan forwarder terlebih dahulu (karena dia memproses semua chat masuk)
+    await forwarder(sock, msg, text);
+
+    // 2. Jalankan command spesifik JIKA terdaftar di map
+    if (commandsMap[command]) {
+      // Cegah bot crash dari awal sebelum masuk ke file command
+      if (msg.key.fromMe) return;
+
+      const senderNumber = (msg.key.participantAlt || "").split("@")[0];
+
+      // Proteksi Whitelist Global di sini (biar gak perlu nulis di tiap file command lagi!)
+      if (!isWhitelisted(senderNumber)) {
+        await sock.sendMessage(msg.key.remoteJid, {
+          react: { text: "🚫", key: msg.key },
+        });
+
+        await addToQueue(async () => {
+          await sock.sendMessage(
+            msg.key.remoteJid,
+            {
+              text: "⚠️ Anda tidak masuk daftar Whitelist, akses ditolak.",
+            },
+            { quoted: msg },
+          );
+        });
+
+        return;
+      }
+
+      // Eksekusi fungsi command-nya langsung tanpa looping!
+      await commandsMap[command](sock, msg, text);
     }
   });
 
   sock.ev.on(
     "connection.update",
-    (update: { connection: any; lastDisconnect: any }) => {
-      const { connection, lastDisconnect } = update;
+    (update: { connection: any; lastDisconnect: any; qr: string }) => {
+      console.log("========== CONNECTION UPDATE ==========");
+      // console.dir(update, { depth: null });
 
-      if (connection === "open") {
-        console.log("CONNECTED");
+      const { connection, lastDisconnect, qr } = update;
+
+      if (qr) {
+        console.clear();
+        console.log("📱 Scan QR berikut:");
+
+        qrcode.generate(qr, {
+          small: true,
+        });
       }
 
+      if (connection === "open") {
+        console.log("✅ CONNECTED");
+      }
+
+      // if (connection === "close") {
+      //   console.log(lastDisconnect);
+      //   const shouldReconnect =
+      //     (lastDisconnect?.error as any)?.output?.statusCode !==
+      //     DisconnectReason.loggedOut;
+
+      //   if (shouldReconnect) {
+      //     setTimeout(() => {
+      //       process.emit("restart"); // optional pattern (atau panggil factory ulang)
+      //     }, 5000);
+      //   }
+      // }
       if (connection === "close") {
-        const shouldReconnect =
-          (lastDisconnect?.error as any)?.output?.statusCode !==
-          DisconnectReason.loggedOut;
+        console.log("❌ Koneksi terputus:", lastDisconnect?.error);
+
+        const statusCode = (lastDisconnect?.error as any)?.output?.statusCode;
+        const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
         if (shouldReconnect) {
+          console.log("🔌 Mencoba menyambung kembali dalam 5 detik...");
           setTimeout(() => {
-            process.emit("restart"); // optional pattern (atau panggil factory ulang)
+            process.emit("restart"); // Memicu listener di main.ts
           }, 5000);
+        } else {
+          console.log(
+            "🚫 Terkeluar (Logged Out). Silakan hapus database session untuk scan ulang.",
+          );
         }
       }
     },
