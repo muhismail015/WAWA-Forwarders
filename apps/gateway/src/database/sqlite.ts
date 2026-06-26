@@ -27,7 +27,13 @@ CREATE TABLE IF NOT EXISTS wa_messages (
   number TEXT,
   original_text TEXT,
   group_message TEXT,
+  raw_msg TEXT,
   timestamp INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS wa_whitelist (
+    number TEXT PRIMARY KEY,
+    added_at INTEGER
 );
 `);
 
