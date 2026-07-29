@@ -37,7 +37,7 @@ export default function WhitelistPage() {
 
       if (res.ok) {
         const data = await res.json();
-        setWhitelist(data);
+        setWhitelist(data as WhitelistItem[]);
       }
     } catch (error) {
       console.error("Gagal mengambil data whitelist:", error);
@@ -72,7 +72,7 @@ export default function WhitelistPage() {
 
         if (res.ok) {
           const data = await res.json();
-          setWhitelist(data);
+          setWhitelist(data as WhitelistItem[]);
         }
       } catch (error) {
         if (isActive) {
@@ -122,7 +122,7 @@ export default function WhitelistPage() {
         setNewEmail("");
         fetchWhitelist();
       } else {
-        const err = await res.json();
+        const err = (await res.json()) as { error: string };
         alert(`Gagal: ${err.error || "Gagal menambah email"}`);
       }
     } catch (error: unknown) {

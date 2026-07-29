@@ -31,7 +31,7 @@ export default function OverviewDashboardPage() {
       });
       if (res.ok) {
         const data = await res.json();
-        setSchedules(data);
+        setSchedules(data as ScheduleItem[]);
       }
     } catch (error) {
       console.error("Gagal mengambil statistik:", error);

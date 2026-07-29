@@ -25,7 +25,7 @@ export default function SchedulePage() {
   const [editingId, setEditingId] = useState<string | null>(null);
 
   // Form States
-  const [channelJid, setChannelJid] = useState("120363282060690887@newsletter");
+  const [channelJid, setChannelJid] = useState("120363410565791281@newsletter");
   const [text, setText] = useState("");
   const [mediaType, setMediaType] = useState<"none" | "image" | "video">(
     "none",
@@ -48,7 +48,7 @@ export default function SchedulePage() {
       });
       if (res.ok) {
         const data = await res.json();
-        setSchedules(data);
+        setSchedules(data as ScheduleItem[]);
       }
     } catch (error) {
       console.error("Gagal mengambil jadwal:", error);
@@ -150,7 +150,7 @@ export default function SchedulePage() {
       });
 
       if (!res.ok) throw new Error("Gagal mengunggah file ke R2");
-      const data = await res.json();
+      const data = (await res.json()) as { mediaUrl: string; mediaKey: string };
       return { url: data.mediaUrl, key: data.mediaKey };
     } finally {
       setUploadingFile(false);
@@ -320,9 +320,11 @@ export default function SchedulePage() {
               </label>
               <input
                 type="text"
+                // jika lagi edit maka jangan disable, tapi jika lagi buat baru maka bisa diisi
+                disabled={editingId == null}
                 value={channelJid}
                 onChange={(e) => setChannelJid(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500"
+                className={`w-full ${editingId == null ? "hover:cursor-not-allowed text-slate-300" : ""} rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500`}
                 required
               />
             </div>

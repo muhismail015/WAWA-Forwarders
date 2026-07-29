@@ -47,7 +47,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
 
         if (!res.ok) return false;
-        const data = await res.json();
+        const data = (await res.json()) as { isWhitelisted: boolean };
 
         // Mengembalikan true jika ada di Firestore collection 'whitelist', false jika tidak ada
         return data.isWhitelisted === true;
