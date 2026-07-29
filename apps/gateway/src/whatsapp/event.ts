@@ -4,6 +4,7 @@ import qrcode from "qrcode-terminal";
 import { forwarder } from "./commands/forwarder.js";
 import { isWhitelisted } from "../database/whitelist.js";
 import { addToQueue } from "../queue/messageQueue.js";
+import { startApiServer } from "../api/index.js";
 
 export function registerEvents(sock: any) {
   sock.ev.on("messages.upsert", async ({ messages }: { messages: any[] }) => {
@@ -79,20 +80,9 @@ export function registerEvents(sock: any) {
 
       if (connection === "open") {
         console.log("✅ CONNECTED");
+        startApiServer(sock);
       }
 
-      // if (connection === "close") {
-      //   console.log(lastDisconnect);
-      //   const shouldReconnect =
-      //     (lastDisconnect?.error as any)?.output?.statusCode !==
-      //     DisconnectReason.loggedOut;
-
-      //   if (shouldReconnect) {
-      //     setTimeout(() => {
-      //       process.emit("restart"); // optional pattern (atau panggil factory ulang)
-      //     }, 5000);
-      //   }
-      // }
       if (connection === "close") {
         console.log("❌ Koneksi terputus:", lastDisconnect?.error);
 
@@ -112,6 +102,8 @@ export function registerEvents(sock: any) {
       }
     },
   );
+
+  // sock.ev.on("chats.update", console.log);
 
   sock.ev.on("call", async (calls: any) => {
     for (const call of calls) {
