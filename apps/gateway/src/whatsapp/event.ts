@@ -4,6 +4,9 @@ import qrcode from "qrcode-terminal";
 import { forwarder } from "./commands/forwarder.js";
 import { isWhitelisted } from "../database/whitelist.js";
 import { addToQueue } from "../queue/messageQueue.js";
+import { startApiServer } from "../api/index.js";
+import { checkAndSendEduwisata } from "./automations/eduwisata.js";
+import { setWaSocket } from "../api/controllers/webhook.controller.js";
 
 export function registerEvents(sock: any) {
   sock.ev.on("messages.upsert", async ({ messages }: { messages: any[] }) => {
@@ -11,7 +14,7 @@ export function registerEvents(sock: any) {
 
     if (!msg?.message) return;
 
-    // console.log("📩 MESSAGE INCOMING:", JSON.stringify(msg, null, 2));
+    console.log("📩 MESSAGE INCOMING:", JSON.stringify(msg, null, 2));
 
     const text =
       msg.message.conversation ||
@@ -79,6 +82,9 @@ export function registerEvents(sock: any) {
 
       if (connection === "open") {
         console.log("✅ CONNECTED");
+        setWaSocket(sock);
+        startApiServer(sock);
+        checkAndSendEduwisata(sock);
       }
 
       // if (connection === "close") {
