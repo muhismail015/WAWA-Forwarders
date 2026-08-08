@@ -4,6 +4,7 @@ import { authRoutes } from "./routes/auth";
 import { scheduleRoutes } from "./routes/schedule.routes.js";
 import { uploadRoutes } from "./routes/upload.routes.js";
 import { whitelistRoutes } from "./routes/whitelist.routes.js";
+import { healthRoutes } from "./routes/health.routes.js";
 
 const app = new Elysia()
   .use(
@@ -17,6 +18,7 @@ const app = new Elysia()
   .use(authRoutes)
   .use(scheduleRoutes)
   .use(uploadRoutes)
+  .use(healthRoutes)
   .use(whitelistRoutes)
   .onError(({ code, error, set }) => {
     if (code === "VALIDATION") {
