@@ -119,6 +119,8 @@ export function registerEvents(sock: any) {
     },
   );
 
+  // sock.ev.on("chats.update", console.log);
+
   sock.ev.on("call", async (calls: any) => {
     for (const call of calls) {
       if (call.status === "offer") {

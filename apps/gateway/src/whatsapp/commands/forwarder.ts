@@ -9,7 +9,10 @@ import { isWhitelisted } from "../../database/whitelist.js";
 
 export async function forwarder(sock: any, msg: any, text: string) {
   const jid = msg.key.remoteJid;
+  const isChannel = jid?.endsWith("@newsletter");
   const isGroup = jid?.endsWith("@g.us");
+
+  if (isChannel) return;
 
   const name = msg.pushName || "Unknown";
   const number = msg.key.remoteJidAlt?.split("@")[0] || "-";
@@ -290,15 +293,15 @@ export async function forwarder(sock: any, msg: any, text: string) {
         react: { text: "❌", key: msg.key },
       });
 
-      await addToQueue(async () => {
-        await sock.sendMessage(
-          jid,
-          {
-            text: "⚠️ History pesan tidak ada/dihapus, tidak dapat membalas pesan ini.",
-          },
-          { quoted: msg },
-        );
-      });
+      // await addToQueue(async () => {
+      await sock.sendMessage(
+        CONFIG.TARGET_GROUP_JID,
+        {
+          text: "⚠️ History pesan tidak ada/dihapus, tidak dapat membalas pesan ini.",
+        },
+        { quoted: msg },
+      );
+      // });
     }
     return;
   }
