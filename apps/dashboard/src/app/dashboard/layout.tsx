@@ -270,7 +270,7 @@ export default function DashboardLayout({
               )}
 
               {/* 💡 NAMA DAN EMAIL LANGSUNG MUNCUL DI HEADER */}
-              <div className="hidden sm:flex flex-col max-w-[180px] leading-tight">
+              <div className="hidden sm:flex flex-col max-w-45 leading-tight">
                 <span className="text-xs font-semibold text-slate-800 truncate">
                   {user.displayName || "Pengguna WAWA"}
                 </span>
