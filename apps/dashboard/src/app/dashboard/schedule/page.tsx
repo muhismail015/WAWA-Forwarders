@@ -3,6 +3,7 @@
 import { useAuth } from "@/context/AuthContext";
 import { useEffect, useState, useCallback } from "react";
 import { EventSourcePolyfill } from "event-source-polyfill";
+import CHANNELS from "@/utils/constants/channels";
 
 interface ScheduleItem {
   id: string;
@@ -25,7 +26,7 @@ export default function SchedulePage() {
   const [editingId, setEditingId] = useState<string | null>(null);
 
   // Form States
-  const [channelJid, setChannelJid] = useState("120363410565791281@newsletter");
+  const [channelJid, setChannelJid] = useState(CHANNELS[0].channel_jid);
   const [text, setText] = useState("");
   const [mediaType, setMediaType] = useState<"none" | "image" | "video">(
     "none",
@@ -39,6 +40,7 @@ export default function SchedulePage() {
   const API_BASE_URL =
     process.env.NEXT_PUBLIC_API_URL || "http://localhost:6100";
 
+  // 1. FETCH DATA SCHEDULES
   const fetchSchedules = useCallback(async () => {
     if (!user) return;
     try {
@@ -55,23 +57,27 @@ export default function SchedulePage() {
     }
   }, [user, API_BASE_URL]);
 
-  // 1. FETCH AWAL SAAT USER SIAP
+  // Executed on Initial Load
   useEffect(() => {
     if (user) {
-      // Defer calling fetchSchedules to avoid synchronous setState inside effect
-      // which can trigger cascading renders. Schedule in a microtask.
-      Promise.resolve().then(() => fetchSchedules());
+      const timeout = window.setTimeout(() => {
+        void fetchSchedules();
+      }, 0);
+
+      return () => window.clearTimeout(timeout);
     }
   }, [user, fetchSchedules]);
 
-  // 2. KONEKSI SSE UNTUK REALTIME UPDATE
+  // 2. KONEKSI SSE (REALTIME UPDATE)
   useEffect(() => {
-    if (!user) return; // Guard: Tunggu sampai user terautentikasi
+    if (!user) return;
     let eventSource: EventSourcePolyfill | null = null;
+    const reconnectTimeout: NodeJS.Timeout | null = null;
 
     const initSSE = async () => {
       try {
-        const token = await user.getIdToken();
+        // Force Refresh Token agar SSE tidak Unauthorized jika terputus/reconnect
+        const token = await user.getIdToken(true);
 
         eventSource = new EventSourcePolyfill(
           `${API_BASE_URL}/api/schedule/stream?token=${token}`,
@@ -79,39 +85,42 @@ export default function SchedulePage() {
             headers: {
               Authorization: `Bearer ${token}`,
             },
+            heartbeatTimeout: 45000,
           },
         );
 
-        const handleData = (eventData: string) => {
-          let raw = eventData;
-          if (typeof raw === "string") {
-            raw = raw.replace(/^data:\s*/, "").trim();
-          }
-          if (!raw) return;
-
-          try {
-            const data = JSON.parse(raw);
-            console.log("[SSE Received]:", data);
-
-            if (data.type === "CONNECTED") {
-              console.log("SSE Terhubung ke Backend!");
-            }
-
-            if (data.type === "REFRESH_SCHEDULES") {
-              console.log("Mengambil ulang jadwal...");
-              fetchSchedules();
-            }
-          } catch (e) {
-            console.error("Gagal parse data SSE:", e);
-          }
+        eventSource.onopen = () => {
+          console.log("⚡ [SSE] Connected to Schedule Stream");
         };
 
         eventSource.onmessage = (event) => {
-          handleData(event.data);
+          try {
+            if (!event.data) return;
+
+            // Bersihkan awalan "data: " dari Polyfill
+            let rawData = event.data;
+            if (typeof rawData === "string") {
+              rawData = rawData.replace(/^data:\s*/, "").trim();
+            }
+
+            if (!rawData) return;
+            const data = JSON.parse(rawData);
+
+            if (data.type === "REFRESH_SCHEDULES") {
+              console.log("🔄 SSE Update Received, refreshing list...");
+              fetchSchedules();
+            }
+          } catch (e) {
+            console.error("❌ Gagal parse payload SSE:", e);
+          }
         };
 
-        eventSource.onerror = (err) => {
-          console.error("SSE Error:", err);
+        eventSource.onerror = () => {
+          // Hanya log error jika status koneksi benar-benar CLOSED (2)
+          if (eventSource?.readyState === EventSourcePolyfill.CLOSED) {
+            console.error("⚠️ [SSE] Koneksi terputus total.");
+          }
+          // Biarkan polyfill melakukan auto-reconnect tanpa mengotori console
         };
       } catch (err) {
         console.error("Gagal inisialisasi SSE:", err);
@@ -121,11 +130,10 @@ export default function SchedulePage() {
     initSSE();
 
     return () => {
-      if (eventSource) {
-        eventSource.close();
-      }
+      if (eventSource) eventSource.close();
+      if (reconnectTimeout) clearTimeout(reconnectTimeout);
     };
-  }, [user, fetchSchedules, API_BASE_URL]); // Masukkan dependency secara lengkap
+  }, [user, fetchSchedules, API_BASE_URL]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -162,11 +170,17 @@ export default function SchedulePage() {
     if (!user || !scheduledDate) return;
 
     setLoading(true);
+
+    // 💡 1. Buat AbortController untuk batas waktu (Timeout 15 detik)
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
     try {
       const token = await user.getIdToken();
       let finalMediaUrl = mediaUrl;
       let finalMediaKey = mediaKey;
 
+      // Upload file ke R2 jika ada
       if (mediaType !== "none" && uploadSource === "file" && selectedFile) {
         const uploadRes = await uploadSoftfileToR2(selectedFile, token);
         finalMediaUrl = uploadRes.url;
@@ -190,6 +204,7 @@ export default function SchedulePage() {
 
       const method = editingId ? "PUT" : "POST";
 
+      // 💡 2. Pasang 'signal' dari AbortController ke fetch
       const res = await fetch(url, {
         method,
         headers: {
@@ -197,19 +212,38 @@ export default function SchedulePage() {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(payload),
+        signal: controller.signal, // Pasang timeout
       });
 
-      if (res.ok) {
-        alert(
-          editingId ? "Jadwal berhasil diperbarui!" : "Jadwal berhasil dibuat!",
+      // 💡 3. Tangani jika response server TIDAK OK (400, 500, dsb)
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(
+          (errorData as { error?: string }).error ||
+            `Gagal menyimpan jadwal (HTTP ${res.status})`,
         );
-        resetForm();
-        fetchSchedules();
       }
+
+      // Jika Berhasil
+      alert(
+        editingId ? "Jadwal berhasil diperbarui!" : "Jadwal berhasil dibuat!",
+      );
+      resetForm();
+      fetchSchedules();
     } catch (error: unknown) {
-      alert(`Error: ${(error as Error).message}`);
+      // 💡 4. Tangani error spesifik jika terjadi timeout
+      if (error instanceof Error && error.name === "AbortError") {
+        alert(
+          "❌ Koneksi ke server timeout (lebih dari 15 detik). Silakan coba lagi.",
+        );
+      } else {
+        alert(
+          `❌ Error: ${error instanceof Error ? error.message : "Terjadi kesalahan tidak terduga"}`,
+        );
+      }
     } finally {
-      setLoading(false);
+      clearTimeout(timeoutId); // Bersihkan timeout timer
+      setLoading(false); // 💡 Dipastikan SELALU kembali dari status "Menyimpan..."
     }
   };
 
@@ -271,22 +305,6 @@ export default function SchedulePage() {
     }
   };
 
-  // countdown
-  // useEffect(() => {
-  //   const interval = setInterval(() => {
-  //     setCountDown((prev) => {
-  //       const nextCountDown = prev - 1;
-  //       if (nextCountDown <= 0) {
-  //         fetchSchedules();
-  //         return 5; // reset countdown to 5 seconds
-  //       }
-  //       return nextCountDown;
-  //     });
-  //   }, 1000);
-
-  //   return () => clearInterval(interval);
-  // }, [schedules]);
-
   return (
     <div className="space-y-8 w-full">
       <div>
@@ -316,17 +334,31 @@ export default function SchedulePage() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
               <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">
-                Channel JID
+                Target Channel / Group
               </label>
-              <input
-                type="text"
-                // jika lagi edit maka jangan disable, tapi jika lagi buat baru maka bisa diisi
-                disabled={editingId == null}
+              <select
+                disabled={editingId !== null}
                 value={channelJid}
                 onChange={(e) => setChannelJid(e.target.value)}
-                className={`w-full ${editingId == null ? "hover:cursor-not-allowed text-slate-300" : ""} rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500`}
+                className={`w-full ${
+                  editingId !== null
+                    ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                    : "bg-white"
+                } rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500`}
                 required
-              />
+              >
+                <option key="default" value="" disabled>
+                  -- Pilih Channel / Group Target --
+                </option>
+                {CHANNELS.map((channel, index) => (
+                  <option
+                    key={channel.channel_jid || index}
+                    value={channel.channel_jid}
+                  >
+                    {channel.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
@@ -444,14 +476,6 @@ export default function SchedulePage() {
 
       {/* TABEL DENGAN OVERFLOW SCROLL */}
       <div className="rounded-xl border bg-white shadow-sm overflow-hidden">
-        {/* <div className="border-b bg-slate-50 px-6 py-4 flex justify-between items-center">
-          <h3 className="font-semibold text-slate-800">Daftar Semua Jadwal</h3>
-          <span className="text-xs text-slate-400 animate-pulse">
-            ● Live Updating ({countDown}s)
-          </span>
-        </div> */}
-
-        {/* CONTAINER OVERFLOW DENGAN MAKSIMAL TINGGI */}
         <div className="max-h-120 overflow-y-auto">
           <table className="w-full text-left text-sm text-slate-600">
             <thead className="sticky top-0 bg-slate-100 border-b text-xs uppercase text-slate-500 z-10">
@@ -459,6 +483,7 @@ export default function SchedulePage() {
                 <th className="px-6 py-3">Pesan</th>
                 <th className="px-6 py-3">Media</th>
                 <th className="px-6 py-3">Pembuat</th>
+                <th className="px-6 py-3">Tujuan Channel</th>
                 <th className="px-6 py-3">Jadwal Kirim</th>
                 <th className="px-6 py-3">Status</th>
                 <th className="px-6 py-3 text-right">Aksi</th>
@@ -495,6 +520,10 @@ export default function SchedulePage() {
                     </td>
                     <td className="px-6 py-4 text-xs font-medium text-slate-600">
                       {item.createdBy || "-"}
+                    </td>
+                    <td className="px-6 py-4 text-xs font-medium text-slate-600">
+                      {CHANNELS.find((c) => c.channel_jid === item.channelJid)
+                        ?.name || item.channelJid}
                     </td>
                     <td className="px-6 py-4 text-xs">
                       {new Date(item.scheduledAt).toLocaleString("id-ID")}
