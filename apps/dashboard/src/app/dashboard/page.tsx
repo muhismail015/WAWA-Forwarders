@@ -4,6 +4,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { EventSourcePolyfill } from "event-source-polyfill";
 import Link from "next/link";
+import CHANNELS from "@/utils/constants/channels";
 
 interface ScheduleItem {
   id: string;
@@ -19,9 +20,19 @@ interface ScheduleItem {
 export default function OverviewDashboardPage() {
   const { user } = useAuth();
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
+  const [now, setNow] = useState(() => Date.now());
   const API_BASE_URL =
     process.env.NEXT_PUBLIC_API_URL || "http://localhost:6100";
 
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNow(Date.now());
+    }, 60 * 1000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  // 1. Fetch Data Awal
   const fetchSchedules = useCallback(async () => {
     if (!user) return;
     try {
@@ -34,29 +45,32 @@ export default function OverviewDashboardPage() {
         setSchedules(data as ScheduleItem[]);
       }
     } catch (error) {
-      console.error("Gagal mengambil statistik:", error);
+      console.error("Gagal mengambil data jadwal:", error);
     }
   }, [user, API_BASE_URL]);
 
-  // Ganti useEffect Polling dengan SSE Connection:
-  // 1. FETCH AWAL SAAT USER SIAP
+  // Executed on Initial Load
   useEffect(() => {
     if (user) {
-      // Defer calling fetchSchedules to avoid synchronous setState inside effect
-      // which can trigger cascading renders. Schedule in a microtask.
-      Promise.resolve().then(() => fetchSchedules());
+      const timeout = window.setTimeout(() => {
+        void fetchSchedules();
+      }, 0);
+
+      return () => window.clearTimeout(timeout);
     }
   }, [user, fetchSchedules]);
 
-  // 2. KONEKSI SSE UNTUK REALTIME UPDATE
+  // 2. Realtime SSE Connection Setup
   useEffect(() => {
     if (!user) return;
 
     let eventSource: EventSourcePolyfill | null = null;
+    const reconnectTimeout: NodeJS.Timeout | null = null;
 
-    const initSSE = async () => {
+    const connectSSE = async () => {
       try {
-        const token = await user.getIdToken();
+        // Force refresh token agar tidak expired jika SSE reconnect
+        const token = await user.getIdToken(true);
 
         eventSource = new EventSourcePolyfill(
           `${API_BASE_URL}/api/schedule/stream?token=${token}`,
@@ -64,55 +78,57 @@ export default function OverviewDashboardPage() {
             headers: {
               Authorization: `Bearer ${token}`,
             },
+            heartbeatTimeout: 45000,
           },
         );
 
-        const handleData = (eventData: string) => {
-          let raw = eventData;
-          if (typeof raw === "string") {
-            raw = raw.replace(/^data:\s*/, "").trim();
-          }
-          if (!raw) return;
-
-          try {
-            const data = JSON.parse(raw);
-            console.log("[SSE Received]:", data);
-
-            if (data.type === "CONNECTED") {
-              console.log("SSE Terhubung ke Backend!");
-            }
-
-            if (data.type === "REFRESH_SCHEDULES") {
-              console.log("Mengambil ulang jadwal...");
-              fetchSchedules();
-            }
-          } catch (e) {
-            console.error("Gagal parse data SSE:", e);
-          }
+        eventSource.onopen = () => {
+          console.log("⚡ [SSE] Terhubung ke Backend Stream");
         };
 
         eventSource.onmessage = (event) => {
-          handleData(event.data);
+          try {
+            if (!event.data) return;
+
+            // 💡 Bersihkan awalan "data: " dan spasi jika ada dari EventSourcePolyfill
+            let rawData = event.data;
+            if (typeof rawData === "string") {
+              rawData = rawData.replace(/^data:\s*/, "").trim();
+            }
+
+            if (!rawData) return;
+            const data = JSON.parse(rawData);
+
+            if (data.type === "REFRESH_SCHEDULES") {
+              console.log("🔄 SSE Update Received, refreshing list...");
+              fetchSchedules();
+            }
+          } catch (e) {
+            console.error("❌ Gagal parse payload SSE:", e);
+          }
         };
 
-        eventSource.onerror = (err) => {
-          console.error("SSE Error:", err);
+        eventSource.onerror = () => {
+          // Hanya log error jika status koneksi benar-benar CLOSED (2)
+          if (eventSource?.readyState === EventSourcePolyfill.CLOSED) {
+            console.error("⚠️ [SSE] Koneksi terputus total.");
+          }
+          // Biarkan polyfill melakukan auto-reconnect tanpa mengotori console
         };
       } catch (err) {
         console.error("Gagal inisialisasi SSE:", err);
       }
     };
 
-    initSSE();
+    connectSSE();
 
     return () => {
-      if (eventSource) {
-        eventSource.close();
-      }
+      if (eventSource) eventSource.close();
+      if (reconnectTimeout) clearTimeout(reconnectTimeout);
     };
   }, [user, fetchSchedules, API_BASE_URL]);
 
-  // Metrik Statistik
+  // 3. Memoized Metrics
   const stats = useMemo(() => {
     const total = schedules.length;
     const pending = schedules.filter((s) => s.status === "pending").length;
@@ -121,11 +137,10 @@ export default function OverviewDashboardPage() {
     return { total, pending, posted, failed };
   }, [schedules]);
 
-  // Hanya ambil Postingan 24 Jam Terakhir
   const last24HoursSchedules = useMemo(() => {
-    const twentyFourHoursAgo = new Date().getTime() - 24 * 60 * 60 * 1000;
+    const twentyFourHoursAgo = now - 24 * 60 * 60 * 1000;
     return schedules.filter((item) => item.scheduledAt >= twentyFourHoursAgo);
-  }, [schedules]);
+  }, [schedules, now]);
 
   return (
     <div className="space-y-8 w-full">
@@ -178,7 +193,7 @@ export default function OverviewDashboardPage() {
         </div>
       </div>
 
-      {/* AKTIVITAS 24 JAM TERAKHIR */}
+      {/* TABLE AKTIVITAS */}
       <div className="rounded-xl border bg-white shadow-sm overflow-hidden">
         <div className="border-b bg-slate-50 px-6 py-4 flex justify-between items-center">
           <h3 className="font-semibold text-slate-800">
@@ -207,12 +222,18 @@ export default function OverviewDashboardPage() {
                         {item.text}
                       </p>
                       <div className="flex items-center gap-3 text-xs text-slate-400">
+                        <span>
+                          {new Date(item.scheduledAt).toLocaleString("id-ID")}
+                        </span>
+                        <span>•</span>
                         <span className="max-w-38 truncate">
                           by: {item.createdBy || "-"}
                         </span>
                         <span>•</span>
-                        <span>
-                          {new Date(item.scheduledAt).toLocaleString("id-ID")}
+                        <span className="max-w-38 truncate">
+                          {CHANNELS.find(
+                            (c) => c.channel_jid === item.channelJid,
+                          )?.name || item.channelJid}
                         </span>
                         <span>•</span>
                         <span className="uppercase font-bold">
@@ -220,9 +241,9 @@ export default function OverviewDashboardPage() {
                         </span>
                       </div>
                     </div>
-                    <div className="">
+                    <div>
                       <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold flex items-center justify-between ${
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                           item.status === "posted"
                             ? "bg-emerald-100 text-emerald-800"
                             : item.status === "pending"
