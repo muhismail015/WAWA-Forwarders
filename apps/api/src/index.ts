@@ -1,19 +1,22 @@
 import { Elysia } from "elysia";
 import { cors } from "@elysiajs/cors";
-import { healthRoutes } from "./routes/health";
 import { authRoutes } from "./routes/auth";
-import { scheduleRoutes } from "./routes/schedule";
-import { uploadRoutes } from "./routes/upload";
-import { channelRoutes } from "./routes/channel";
-import { whitelistRoutes } from "./routes/whitelist";
+import { scheduleRoutes } from "./routes/schedule.routes.js";
+import { uploadRoutes } from "./routes/upload.routes.js";
+import { whitelistRoutes } from "./routes/whitelist.routes.js";
 
 const app = new Elysia()
-  .use(cors({ origin: "*" })) // TODO: batasi origin ke domain frontend kamu di production
-  .use(healthRoutes)
+  .use(
+    cors({
+      origin: process.env.FRONTEND_URL
+        ? JSON.parse(process.env.FRONTEND_URL)
+        : undefined,
+    }),
+  ) // TODO: batasi origin ke domain frontend kamu di production
+  .get("/", () => "Hi")
   .use(authRoutes)
   .use(scheduleRoutes)
   .use(uploadRoutes)
-  .use(channelRoutes)
   .use(whitelistRoutes)
   .onError(({ code, error, set }) => {
     if (code === "VALIDATION") {
