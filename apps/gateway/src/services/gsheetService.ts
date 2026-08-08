@@ -1,13 +1,11 @@
 import { google } from "googleapis";
 import path from "path";
-import { fileURLToPath } from "url";
 
-// Ganti sesuai lokasi file service account JSON Anda
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 const CREDENTIALS_PATH = path.join(
-  __dirname,
-  "../config/saung-kampung-sawah-gsheet.json",
+  process.cwd(),
+  "src",
+  "config",
+  "saung-kampung-sawah-gsheet.json",
 );
 
 const auth = new google.auth.GoogleAuth({
