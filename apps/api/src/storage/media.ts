@@ -5,7 +5,6 @@ export const ALLOWED_MIME = [
   "image/png",
   "image/webp",
   "video/mp4",
-  "video/quicktime",
 ];
 
 export function detectMediaType(mimeType?: string): MediaType {
