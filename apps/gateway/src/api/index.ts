@@ -7,20 +7,67 @@ import { webhookEduwisata } from "./routes/webhook.router.js";
 // Tipe penampung instance socket agar tidak error
 export type WASocketInstance = ReturnType<typeof makeWASocket>;
 
-export function startApiServer(sock: WASocketInstance) {
+// Socket aktif saat ini. Diganti setiap kali reconnect, server Express tetap satu.
+let currentSock: WASocketInstance | null = null;
+let isConnected = false;
+let serverStarted = false;
+let lastConnectedAt: string | null = null;
+let lastDisconnect: { at: string; reason: string } | null = null;
+
+// Selama reconnect, socket lama sudah tertutup. Kembalikan null agar endpoint membalas 503.
+export const getSock = () => (isConnected ? currentSock : null);
+
+export function setActiveSock(sock: WASocketInstance) {
+  currentSock = sock;
+  isConnected = true;
+  lastConnectedAt = new Date().toISOString();
+}
+
+export function markDisconnected(sock: WASocketInstance, reason: string) {
+  if (sock !== currentSock) return;
+  isConnected = false;
+  lastDisconnect = { at: new Date().toISOString(), reason };
+}
+
+// Dipanggil sekali saat start, tidak menunggu koneksi WA "open",
+// supaya selama connect/reconnect pemanggil mendapat 503 yang jelas, bukan connection refused.
+export function startApiServer() {
+  if (serverStarted) return;
+  serverStarted = true;
+
   const app = express();
   app.use(express.json());
 
+  // Log setiap request: method, path, status, durasi
+  app.use((req, res, next) => {
+    const startedAt = Date.now();
+    res.on("finish", () => {
+      const icon = res.statusCode >= 400 ? "❌" : "✅";
+      console.log(
+        `[Baileys API] ${icon} ${req.method} ${req.originalUrl} → ${res.statusCode} (${Date.now() - startedAt} ms)`,
+      );
+    });
+    next();
+  });
+
   // Health check endpoint
   app.get("/health", (req, res) => {
-    res.json({ status: "running", timestamp: new Date().toISOString() });
+    res.json({
+      status: "running",
+      connected: isConnected,
+      waUser: isConnected ? currentSock?.user?.id ?? null : null,
+      lastConnectedAt,
+      lastDisconnect,
+      uptimeSec: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
   });
 
   // Mount API Routers
-  app.use("/api/messages", createMessageRouter(sock));
+  app.use("/api/messages", createMessageRouter(getSock));
 
   // Eduwisata webhook route
-  app.use("/api/webhook", webhookEduwisata(sock));
+  app.use("/api/webhook", webhookEduwisata(getSock));
 
   const PORT = CONFIG.PORT;
   app.listen(PORT, () => {

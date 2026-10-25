@@ -1,6 +1,7 @@
 import { clearOldMessages, clearOldRawMessages } from "./database/messages.js";
 import { createClient } from "./whatsapp/client.js";
 import { registerEvents } from "./whatsapp/event.js";
+import { startApiServer } from "./api/index.js";
 import moment from "moment-timezone";
 moment.locale("id");
 moment.tz.setDefault("Asia/Jakarta");
@@ -16,6 +17,7 @@ process.on("restart", () => {
   start();
 });
 
+startApiServer();
 start();
 
 setInterval(

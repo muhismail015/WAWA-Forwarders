@@ -1,0 +1,138 @@
+# AGENTS.md
+
+Panduan untuk coding agent (dan manusia) yang bekerja di repo **WAWA-Forwarder**.
+
+## Gambaran proyek
+
+Bot WhatsApp berbasis [Baileys](https://github.com/WhiskeySockets/Baileys) (fork `@itsliaaa/baileys`) yang:
+
+1. **Meneruskan chat pribadi ke grup admin.** Setiap pesan masuk dari chat pribadi diteruskan ke grup `GROUP_JID` dengan header (nama, nomor, tanggal).
+2. **Membalas balik dari grup.** Admin yang ada di whitelist me-reply pesan terusan di grup dengan `.rep <pesan> &<nama admin>&`, lalu bot mengirim balasan itu ke pengirim asli.
+3. **Mengotomasi notifikasi Eduwisata.** Saat webhook dari Google Sheets masuk, bot membaca baris baru di spreadsheet reservasi (form Tally) dan mengirim ringkasannya ke `EDUWISATA_JID`. Posisi baris terakhir disimpan di Firestore.
+4. **Menyediakan HTTP API** (Express) untuk mengirim pesan dari layanan lain.
+
+Bahasa UI/log/komentar di kode: **Bahasa Indonesia**. Pertahankan gaya ini.
+
+## Stack
+
+- Node.js, TypeScript (ESM, `"type": "module"`, `module: nodenext`)
+- `baileys` untuk WhatsApp, `better-sqlite3` untuk session dan data lokal
+- `express` v5 untuk API
+- `firebase` (Firestore client SDK) untuk state automation
+- `googleapis` (Sheets v4, service account) untuk membaca spreadsheet
+- `moment-timezone`, default `Asia/Jakarta`, locale `id`
+
+## Perintah
+
+```bash
+npm run dev        # development: tsx + --watch, membaca .env.local
+npm run build      # bundle ke dist/ dengan bun (packages external)
+npm run build-tsc  # alternatif build pakai tsc
+npm run preview    # jalankan dist/ dengan .env.local
+npm start          # produksi: jalankan dist/ dengan .env.prod
+npm run migrate    # jalankan dist/database/migrate.js (hanya ada kalau build pakai tsc)
+```
+
+Tidak ada test suite maupun linter. Untuk memvalidasi perubahan, jalankan `npx tsc --noEmit`.
+
+Lockfile `package-lock.json` dan `bun.lock` keduanya ada. Kalau menambah dependency, perbarui keduanya atau tanyakan dulu ke user mana yang dipakai.
+
+## Environment variable
+
+Dibaca di [src/config/index.ts](src/config/index.ts) lewat `dotenv` dan juga `--env-file`:
+
+| Variabel | Kegunaan |
+|---|---|
+| `GROUP_JID` | Grup admin, tujuan forward dan sumber perintah `.rep` / `.db*` / `.wl*` |
+| `CHANNEL_JID` | Channel (newsletter); saat ini tidak dipakai di logika utama |
+| `EDUWISATA_JID` | Tujuan notifikasi reservasi Eduwisata |
+| `PORT` | Port Express API |
+| `WHITELISTED_NUM` | Hanya dipakai oleh kode migrasi yang sedang dikomentari |
+
+File `.env.local` dan `.env.prod` di-gitignore. Jangan pernah commit isinya.
+
+## Struktur
+
+```
+src/
+  main.ts                 # entry: buat client, daftarkan event, restart handler, cleanup DB harian
+  auth.ts                 # auth state Baileys disimpan di SQLite (wa_creds, wa_keys)
+  config/
+    index.ts              # CONFIG dari env
+    firebase.ts           # init Firestore
+    saung-kampung-sawah-gsheet.json  # kredensial service account Google (sensitif)
+    r2.ts                 # kosong (placeholder)
+  database/
+    sqlite.ts             # buka data/session.db + CREATE TABLE IF NOT EXISTS
+    messages.ts           # CRUD wa_messages (mapping pesan terusan -> pengirim asli)
+    whitelist.ts          # CRUD wa_whitelist
+    migrate.ts            # skrip migrasi manual (isinya dikomentari)
+  whatsapp/
+    client.ts             # makeWASocket + simpan creds
+    event.ts              # handler messages.upsert, connection.update, call (auto-reject)
+    commands/
+      index.ts            # commandsMap: ".perintah" -> fungsi
+      forwarder.ts        # forward private->grup dan balas .rep grup->private
+      db*.ts              # .dbinfo .dbgetall .dbdel .dbclear
+      whitelist.ts        # .wladd .wldel .wllist
+    automations/
+      eduwisata.ts        # baca GSheet, kirim baris baru, update Firestore
+    types.ts              # kosong
+  api/
+    index.ts              # Express app: GET /health, /api/messages, /api/webhook
+    routes/, controllers/ # POST /api/messages/send, POST /api/webhook/sheets
+  queue/messageQueue.ts   # antrean global, jeda acak 3–6 detik per job (anti-spam)
+  services/
+    gsheetService.ts      # getSheetRows (read-only)
+    firebaseService.ts    # get/setLastProcessedRow di bot_settings/eduwisata_state
+    r2Service.ts, scheduleService.ts  # kosong (placeholder)
+  utils/                  # checkGroup, downloadMedia, getContextInfo, parseRep
+data/session.db           # SQLite runtime (gitignored)
+```
+
+## Alur penting
+
+**Pesan masuk** ([src/whatsapp/event.ts](src/whatsapp/event.ts)):
+1. Ambil teks dari `conversation`, `extendedTextMessage`, atau caption media.
+2. `forwarder()` selalu dijalankan lebih dulu untuk semua pesan.
+3. Kalau kata pertama ada di `commandsMap`, cek whitelist pengirim (`participantAlt`), lalu jalankan command.
+
+**Forward dan reply** ([src/whatsapp/commands/forwarder.ts](src/whatsapp/commands/forwarder.ts)):
+- Private → grup: per tipe pesan (text, image, video, audio, document, contact, location) dikirim lewat `addToQueue`, lalu ID pesan terkirim disimpan ke `wa_messages` bersama `user_jid` dan `raw_msg` asli.
+- Grup → private: admin me-reply pesan terusan, `stanzaId` dicari di `wa_messages`, lalu balasan dikirim ke `user_jid` dengan mengutip `raw_msg`. Bot memberi react ✅/❌/🚫 di grup.
+- Format perintah di-parse oleh [src/utils/parseRep.ts](src/utils/parseRep.ts): `.rep <pesan>` dengan suffix opsional `&Nama&` (default `admin`).
+
+**Eduwisata** ([src/whatsapp/automations/eduwisata.ts](src/whatsapp/automations/eduwisata.ts)):
+- Dipicu oleh `POST /api/webhook/sheets` dan sekali setiap koneksi `open`.
+- Run pertama (Firestore kosong) hanya menyimpan jumlah baris saat itu tanpa mengirim apa pun.
+- Kolom `Sheet1!A:P` di-destructure berdasarkan posisi. Kalau urutan kolom di form/sheet berubah, mapping ini harus ikut diubah.
+- Flag `isProcessing` mencegah eksekusi paralel.
+
+**Retensi data** (`main.ts`): setiap 24 jam, `wa_messages` yang lebih tua dari 30 hari dihapus dan `raw_msg` yang lebih tua dari 1 hari dikosongkan. Setelah itu, reply ke pesan lama masih jalan tetapi tanpa quote.
+
+## Konvensi kode
+
+- Import relatif **wajib berakhiran `.js`** (ESM nodenext), contoh `import { x } from "./foo.js"`.
+- Import yang hanya berisi type pakai `import type` (`verbatimModuleSyntax` aktif).
+- `tsconfig` strict, plus `noUncheckedIndexedAccess` dan `exactOptionalPropertyTypes`. Objek Baileys umumnya bertipe `any` (`sock: any, msg: any`). Ikuti pola itu daripada memaksakan tipe parsial.
+- Signature command: `async (sock, msg, text) => void`. Daftarkan di `commandsMap` di [src/whatsapp/commands/index.ts](src/whatsapp/commands/index.ts). Kalau command tidak boleh diteruskan dari chat pribadi, tambahkan juga ke `ignoredCommands` di `forwarder.ts`.
+- Command yang khusus untuk grup admin diawali `if (!isGroupMessage(msg)) return;`.
+- Setiap pengiriman pesan keluar ke user/grup sebaiknya lewat `addToQueue` agar ada jeda anti-spam. React boleh dikirim langsung.
+- Query SQLite memakai `db.prepare(...).run/get/all` secara sinkron. Skema tabel baru ditambahkan di `sqlite.ts` dengan `CREATE TABLE IF NOT EXISTS`. Perubahan kolom pada tabel yang sudah ada ditaruh di `migrate.ts`.
+- Log console memakai emoji dan bahasa Indonesia, mengikuti gaya yang sudah ada.
+
+## Hal yang perlu diwaspadai
+
+- **Kredensial.** `src/config/saung-kampung-sawah-gsheet.json` (berisi private key service account) **sudah ter-commit** di git, dan config Firebase di-hardcode di `firebase.ts`. Jangan menambah secret baru ke repo. Taruh di `.env*`.
+- **Path GSheet bergantung pada `process.cwd()`.** `gsheetService.ts` membaca `src/config/...json`, jadi build `dist/` tetap butuh folder `src/config` dan harus dijalankan dari root repo.
+- **Versi WA Web.** [src/whatsapp/client.ts](src/whatsapp/client.ts) mengambil versi terbaru lewat `fetchLatestWaWebVersion()`. Jangan dihapus: versi bawaan Baileys cepat usang dan server menolaknya dengan error `405 Connection Failure` sebelum QR muncul.
+- **Socket vs API server.** Express hanya `listen` sekali. Setiap reconnect cukup mengganti socket aktif lewat `startApiServer(sock)`, lalu controller mengambilnya via `getSock()`. Jangan menyimpan referensi `sock` lama di router/controller.
+- **Format whitelist = nomor saja** (`62812345678`, tanpa `@s.whatsapp.net`), dicocokkan dengan `msg.key.participantAlt`. Mention berupa LID di-resolve via `sock.signalRepository.lidMapping.getPNForLID`. Data lama berformat JID dinormalisasi otomatis di `sqlite.ts`.
+- **Logged out.** Kalau koneksi tertutup dengan `loggedOut`, bot tidak reconnect. Kosongkan tabel `wa_creds`/`wa_keys` (atau hapus `data/session.db`) lalu scan QR ulang. Menghapus DB juga ikut menghapus `wa_messages` dan whitelist.
+- `event.ts` me-log seluruh payload pesan masuk (`JSON.stringify(msg)`), jadi log berisi data pribadi.
+- Endpoint `POST /api/messages/send` dan `/api/webhook/sheets` **tanpa autentikasi**.
+
+## Git
+
+- Branch kerja: `dev`. Branch produksi / target PR: `prod`.
+- Jangan commit `data/`, `dist/`, `node_modules/`, atau `.env*`.
