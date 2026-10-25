@@ -16,29 +16,52 @@ import {
 } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 
+export type AuthErrorCode =
+  | "domain"
+  | "not_whitelisted"
+  | "check_failed"
+  | "revoked"
+  | "popup_blocked"
+  | "unknown";
+
+export interface AuthError {
+  code: AuthErrorCode;
+  email?: string | null;
+  detail?: string;
+}
+
 interface AuthContextType {
   user: User | null;
   loading: boolean;
+  signingIn: boolean;
   isSuperAdmin: boolean;
+  authError: AuthError | null;
+  clearAuthError: () => void;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
+type WhitelistStatus = "allowed" | "denied" | "error";
+
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
-const SUPER_ADMIN_EMAIL = "muhismail@indahberbagi.org";
+export const SUPER_ADMIN_EMAIL = "muhismail@indahberbagi.org";
+export const ALLOWED_DOMAIN = "indahberbagi.org";
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:6100";
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [signingIn, setSigningIn] = useState(false);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [authError, setAuthError] = useState<AuthError | null>(null);
 
-  // FUNGSI UTAMA: Verifikasi keberadaan Email di Firestore Collection 'whitelist'
+  // Verifikasi email di whitelist. "error" dibedakan dari "denied" supaya
+  // API yang sedang mati/restart tidak dianggap sebagai akses ditolak.
   const verifyWhitelistStatus = useCallback(
-    async (currentUser: User): Promise<boolean> => {
+    async (currentUser: User): Promise<WhitelistStatus> => {
       // Super Admin utama selalu diizinkan
-      if (currentUser.email === SUPER_ADMIN_EMAIL) return true;
+      if (currentUser.email === SUPER_ADMIN_EMAIL) return "allowed";
 
       try {
         const token = await currentUser.getIdToken();
@@ -46,119 +69,110 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           headers: { Authorization: `Bearer ${token}` },
         });
 
-        if (!res.ok) return false;
+        if (res.status >= 500) return "error";
+        if (!res.ok) return "denied";
         const data = (await res.json()) as { isWhitelisted: boolean };
-
-        // Mengembalikan true jika ada di Firestore collection 'whitelist', false jika tidak ada
-        return data.isWhitelisted === true;
+        return data.isWhitelisted === true ? "allowed" : "denied";
       } catch (error) {
         console.error("Gagal verifikasi data whitelist:", error);
-        return false;
+        return "error";
       }
     },
     [],
   );
 
-  // FUNGSI LOGOUT / TENDANG USER
-  const forceLogout = useCallback(async (reasonMessage: string) => {
-    alert(reasonMessage);
+  // Keluarkan user dan simpan alasannya untuk ditampilkan di halaman login
+  const rejectUser = useCallback(async (error: AuthError) => {
+    setAuthError(error);
     await signOut(auth);
     setUser(null);
     setIsSuperAdmin(false);
   }, []);
 
-  // 1. Initial Auth State Observer
+  // 1. Initial Auth State Observer (juga berjalan setelah login lewat popup)
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-      if (currentUser) {
-        // Cek 1: Domain Email
-        if (!currentUser.email?.endsWith("@indahberbagi.org")) {
-          await forceLogout(
-            "Akses Ditolak: Email wajib menggunakan domain @indahberbagi.org",
-          );
-          setLoading(false);
+      try {
+        if (!currentUser) {
+          setUser(null);
+          setIsSuperAdmin(false);
           return;
         }
 
-        // Cek 2: Keberadaan Data di Collection 'whitelist'
-        const isWhitelisted = await verifyWhitelistStatus(currentUser);
-        if (!isWhitelisted) {
-          await forceLogout(
-            `Akses Ditolak: Email (${currentUser.email}) tidak terdaftar di whitelist.`,
-          );
-          setLoading(false);
+        if (!currentUser.email?.endsWith(`@${ALLOWED_DOMAIN}`)) {
+          await rejectUser({ code: "domain", email: currentUser.email });
           return;
         }
 
+        const status = await verifyWhitelistStatus(currentUser);
+        if (status !== "allowed") {
+          await rejectUser({
+            code: status === "error" ? "check_failed" : "not_whitelisted",
+            email: currentUser.email,
+          });
+          return;
+        }
+
+        setAuthError(null);
         setUser(currentUser);
         setIsSuperAdmin(currentUser.email === SUPER_ADMIN_EMAIL);
-      } else {
-        setUser(null);
-        setIsSuperAdmin(false);
+      } finally {
+        setLoading(false);
+        setSigningIn(false);
       }
-      setLoading(false);
     });
 
     return () => unsubscribe();
-  }, [verifyWhitelistStatus, forceLogout]);
+  }, [verifyWhitelistStatus, rejectUser]);
 
   // 2. Real-time Interval Guard (Pengecekan Berkala saat User Aktif di Dashboard)
   useEffect(() => {
     if (!user) return;
 
-    // Cek setiap 10 detik apakah email user MASIH ADA di collection 'whitelist' Firestore
+    // Cek setiap 10 detik apakah email user MASIH ADA di whitelist.
+    // Hanya "denied" yang mengeluarkan user; error jaringan diabaikan.
     const interval = setInterval(async () => {
-      const isStillWhitelisted = await verifyWhitelistStatus(user);
-
-      if (!isStillWhitelisted) {
-        // Jika data di Firestore sudah dihapus oleh Super Admin -> KICK OTOMATIS!
-        await forceLogout(
-          "Akses Anda telah dicabut oleh Administrator. Anda akan dialihkan keluar.",
-        );
+      const status = await verifyWhitelistStatus(user);
+      if (status === "denied") {
+        await rejectUser({ code: "revoked", email: user.email });
       }
-    }, 10000); // 10000ms = 10 detik
+    }, 10000);
 
     return () => clearInterval(interval);
-  }, [user, verifyWhitelistStatus, forceLogout]);
+  }, [user, verifyWhitelistStatus, rejectUser]);
 
+  // Validasi domain & whitelist dilakukan di observer onAuthStateChanged di atas
   const loginWithGoogle = async () => {
+    setAuthError(null);
+    setSigningIn(true);
     try {
-      setLoading(true);
       const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
-
-      // Validasi awal domain
-      if (!result.user.email?.endsWith("@indahberbagi.org")) {
-        alert(
-          "Akses Ditolak: Email wajib menggunakan domain @indahberbagi.org",
-        );
-        await signOut(auth);
-        setUser(null);
-        return;
-      }
-
-      // Validasi Whitelist
-      const isWhitelisted = await verifyWhitelistStatus(result.user);
-      if (!isWhitelisted) {
-        alert(
-          `Akses Ditolak: Email (${result.user.email}) belum terdaftar di whitelist.`,
-        );
-        await signOut(auth);
-        setUser(null);
-        return;
-      }
-
-      setUser(result.user);
-      setIsSuperAdmin(result.user.email === SUPER_ADMIN_EMAIL);
+      // Tampilkan akun domain yayasan lebih dulu dan selalu minta pilih akun
+      provider.setCustomParameters({
+        hd: ALLOWED_DOMAIN,
+        prompt: "select_account",
+      });
+      await signInWithPopup(auth, provider);
     } catch (error: unknown) {
+      setSigningIn(false);
+      const code = (error as { code?: string }).code;
+      if (
+        code === "auth/popup-closed-by-user" ||
+        code === "auth/cancelled-popup-request"
+      ) {
+        return;
+      }
       console.error("Login Error:", error);
-      alert(`Login Gagal: ${(error as Error).message}`);
-    } finally {
-      setLoading(false);
+      setAuthError(
+        code === "auth/popup-blocked"
+          ? { code: "popup_blocked" }
+          : { code: "unknown", detail: (error as Error).message },
+      );
     }
   };
 
   const logout = async () => {
+    setAuthError(null);
     await signOut(auth);
     setUser(null);
     setIsSuperAdmin(false);
@@ -166,7 +180,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, isSuperAdmin, loginWithGoogle, logout }}
+      value={{
+        user,
+        loading,
+        signingIn,
+        isSuperAdmin,
+        authError,
+        clearAuthError: () => setAuthError(null),
+        loginWithGoogle,
+        logout,
+      }}
     >
       {children}
     </AuthContext.Provider>
