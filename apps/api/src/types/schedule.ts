@@ -22,6 +22,7 @@ export interface ScheduleDoc {
   createdAt: number;
   updatedAt: number;
   createdBy: string | null;
+  processedBy?: string;
 }
 
 export type CreateScheduleInput = Pick<

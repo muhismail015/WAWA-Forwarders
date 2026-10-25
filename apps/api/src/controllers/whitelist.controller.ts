@@ -1,4 +1,5 @@
 import { db, authAdmin } from "../config/firebase/admin";
+import { SUPER_ADMIN_EMAIL } from "../config/firebase/auth-plugin";
 
 export const whitelistController = {
   // -------------------------------------------------------------
@@ -71,7 +72,7 @@ export const whitelistController = {
       }
 
       // Bypass khusus untuk Super Admin Utama
-      if (email === "muhismail@indahberbagi.org") {
+      if (email === SUPER_ADMIN_EMAIL) {
         return { isWhitelisted: true, role: "superadmin" };
       }
 

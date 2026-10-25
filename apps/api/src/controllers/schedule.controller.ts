@@ -1,4 +1,5 @@
 import { EventEmitter } from "events";
+import { hostname } from "os";
 import { db, authAdmin } from "../config/firebase/admin";
 import { deleteFromR2 } from "../storage/r2.js";
 import type { ScheduleDoc, CreateScheduleInput } from "../types/schedule";
@@ -7,7 +8,61 @@ import type { ScheduleDoc, CreateScheduleInput } from "../types/schedule";
 export const scheduleEvents = new EventEmitter();
 scheduleEvents.setMaxListeners(100);
 
-const scheduleCollection = () => db.collection("schedules");
+// Pisahkan koleksi per environment. API lokal dan production memakai project Firebase yang sama,
+// jadi tanpa ini cron keduanya berebut jadwal yang sama.
+export const SCHEDULE_COLLECTION = process.env.SCHEDULE_COLLECTION || "schedules";
+const scheduleCollection = () => db.collection(SCHEDULE_COLLECTION);
+
+// Dicatat di dokumen (processedBy) supaya kelihatan instance mana yang memproses jadwal
+export const INSTANCE_ID =
+  process.env.INSTANCE_NAME || `${hostname()}:${process.env.PORT || 3000}`;
+
+const BAILEYS_TIMEOUT_MS = 90_000;
+const MAX_AUTO_RETRY = 3;
+const RETRY_DELAY_MS = 60_000;
+const STUCK_PROCESSING_MS = 10 * 60 * 1000;
+
+// Jadwal tertahan di "processing" (misalnya API restart saat mengirim) dijadikan "failed",
+// bukan "pending", karena pesannya mungkin sudah terkirim. User yang memutuskan kirim ulang.
+async function recoverStuckSchedules(now: number) {
+  // Filter updatedAt di kode agar tidak butuh composite index Firestore
+  const snapshot = await scheduleCollection()
+    .where("status", "==", "processing")
+    .get();
+
+  const stuck = snapshot.docs.filter(
+    (d) => (d.data().updatedAt || 0) <= now - STUCK_PROCESSING_MS,
+  );
+  if (stuck.length === 0) return;
+
+  const batch = db.batch();
+  stuck.forEach((d) =>
+    batch.update(d.ref, {
+      status: "failed",
+      errorMessage:
+        "Proses kirim terhenti (tertahan di processing). Cek saluran sebelum kirim ulang.",
+      updatedAt: now,
+    }),
+  );
+  await batch.commit();
+
+  console.log(
+    `[Cron Scheduler] ${stuck.length} jadwal tertahan di processing ditandai failed.`,
+  );
+  scheduleEvents.emit("update", { type: "REFRESH_SCHEDULES" });
+}
+
+// Error fetch di Bun (mis. "Unable to connect...") tidak menyebut URL tujuan, jadi tambahkan konteksnya
+function describeBaileysError(err: any, baileysUrl: string) {
+  if (err?.name === "TimeoutError") {
+    return "Baileys tidak merespons (timeout). Cek saluran sebelum kirim ulang, pesan mungkin sudah terkirim.";
+  }
+  if (err?.retryable !== undefined) {
+    return err.message || "Gagal menghubungi service Baileys";
+  }
+  const code = err?.code ? ` [${err.code}]` : "";
+  return `Tidak bisa terhubung ke Baileys di ${baileysUrl}${code}: ${err?.message}. Pastikan bot jalan dan BAILEYS_API_URL benar.`;
+}
 
 export const scheduleController = {
   // -------------------------------------------------------------
@@ -93,6 +148,8 @@ export const scheduleController = {
     const now = Date.now();
 
     try {
+      await recoverStuckSchedules(now);
+
       const snapshot = await scheduleCollection()
         .where("status", "==", "pending")
         .where("scheduledAt", "<=", now)
@@ -115,12 +172,18 @@ export const scheduleController = {
 
           transaction.update(docSnap.ref, {
             status: "processing",
+            processedBy: INSTANCE_ID,
             updatedAt: Date.now(),
           });
           return true;
         });
 
-        if (!isClaimed) continue;
+        if (!isClaimed) {
+          console.log(
+            `[Cron Scheduler] ⏭️ ID ${scheduleId} sudah diklaim instance lain, dilewati.`,
+          );
+          continue;
+        }
 
         scheduleEvents.emit("update", {
           type: "REFRESH_SCHEDULES",
@@ -128,10 +191,15 @@ export const scheduleController = {
         });
 
         const data = docSnap.data() as ScheduleDoc;
+        let delivered = false;
+        const BAILEYS_URL = `${process.env.BAILEYS_API_URL}/api/messages/send`;
+        const startedAt = Date.now();
+
+        console.log(
+          `[Cron Scheduler] 📤 Mengirim ID ${scheduleId} → ${data.channelJid} (media: ${data.mediaType}, percobaan ke-${(data.retryCount || 0) + 1}) via ${BAILEYS_URL}`,
+        );
 
         try {
-          const BAILEYS_URL = `${process.env.BAILEYS_API_URL}/api/messages/send`;
-
           const response = await fetch(BAILEYS_URL, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -142,18 +210,30 @@ export const scheduleController = {
               mediaUrl: data.mediaUrl,
               mediaType: data.mediaType === "none" ? undefined : data.mediaType,
             }),
+            signal: AbortSignal.timeout(BAILEYS_TIMEOUT_MS),
           });
 
-          const result = await response.json();
+          const rawBody = await response.text();
+          let result: any = {};
+          try {
+            result = JSON.parse(rawBody);
+          } catch {
+            result = {
+              error: `HTTP ${response.status}: ${rawBody.slice(0, 200)}`,
+            };
+          }
 
           if (response.ok && result.status === "success") {
+            delivered = true;
             await docSnap.ref.update({
               status: "posted",
               postedAt: Date.now(),
               updatedAt: Date.now(),
             });
 
-            console.log(`[Cron Scheduler] Sukses terkirim ID: ${scheduleId}`);
+            console.log(
+              `[Cron Scheduler] ✅ Sukses terkirim ID ${scheduleId} (${Date.now() - startedAt} ms, msgId: ${result.data?.key?.id ?? "-"})`,
+            );
 
             if (data.mediaKey) {
               await deleteFromR2(data.mediaKey).catch(() => {});
@@ -164,25 +244,52 @@ export const scheduleController = {
               payload: { scheduleId, status: "posted" },
             });
           } else {
-            throw new Error(result.error || `HTTP Status ${response.status}`);
+            const error: any = new Error(
+              result.error || `HTTP Status ${response.status}`,
+            );
+            // 503 = socket WA sedang reconnect, pesan pasti belum terkirim
+            error.retryable = response.status === 503;
+            error.httpStatus = response.status;
+            throw error;
           }
         } catch (err: any) {
-          console.error(
-            `[Cron Scheduler] Gagal mengirim ID: ${scheduleId}`,
+          // Timeout tidak di-retry: pesan mungkin sudah terkirim, cegah dobel posting
+          const isTimeout = err?.name === "TimeoutError";
+          const isRetryable =
+            !delivered &&
+            (err?.retryable === true ||
+              (!isTimeout && err?.retryable === undefined));
+          const retryCount = (data.retryCount || 0) + 1;
+          const willRetry = isRetryable && retryCount <= MAX_AUTO_RETRY;
+
+          const errorMessage = describeBaileysError(
             err,
+            process.env.BAILEYS_API_URL || "(BAILEYS_API_URL kosong)",
           );
-          console.log(err);
+
+          console.error(
+            `[Cron Scheduler] ❌ Gagal mengirim ID ${scheduleId} (${Date.now() - startedAt} ms${err?.httpStatus ? `, HTTP ${err.httpStatus}` : ""}): ${errorMessage}`,
+          );
+          console.error(
+            willRetry
+              ? `[Cron Scheduler] 🔁 Dijadwalkan retry otomatis ${retryCount}/${MAX_AUTO_RETRY} dalam ${RETRY_DELAY_MS / 1000} detik.`
+              : `[Cron Scheduler] ⛔ Tidak di-retry otomatis, status menjadi failed.`,
+          );
+          if (err?.retryable === undefined && !isTimeout) console.error(err);
 
           await docSnap.ref.update({
-            status: "failed",
-            errorMessage: err.message || "Gagal menghubungi service Baileys",
-            retryCount: (data.retryCount || 0) + 1,
+            status: willRetry ? "pending" : "failed",
+            errorMessage: willRetry
+              ? `${errorMessage} (retry otomatis ${retryCount}/${MAX_AUTO_RETRY})`
+              : errorMessage,
+            retryCount,
+            ...(willRetry && { scheduledAt: Date.now() + RETRY_DELAY_MS }),
             updatedAt: Date.now(),
           });
 
           scheduleEvents.emit("update", {
             type: "REFRESH_SCHEDULES",
-            payload: { scheduleId, status: "failed" },
+            payload: { scheduleId, status: willRetry ? "pending" : "failed" },
           });
         }
       }
@@ -195,19 +302,22 @@ export const scheduleController = {
     const twentyFourHoursAgo = Date.now() - 24 * 60 * 60 * 1000;
 
     try {
+      // Filter postedAt di kode agar tidak butuh composite index (index Firestore dibuat per koleksi)
       const snapshot = await scheduleCollection()
         .where("status", "==", "posted")
-        .where("postedAt", "<=", twentyFourHoursAgo)
         .get();
+      const expired = snapshot.docs.filter(
+        (d) => (d.data().postedAt || 0) <= twentyFourHoursAgo,
+      );
 
-      if (snapshot.empty) return;
+      if (expired.length === 0) return;
 
       const batch = db.batch();
-      snapshot.docs.forEach((doc) => batch.delete(doc.ref));
+      expired.forEach((doc) => batch.delete(doc.ref));
       await batch.commit();
 
       console.log(
-        `[Cron Cleanup] Berhasil membersihkan ${snapshot.size} dokumen.`,
+        `[Cron Cleanup] Berhasil membersihkan ${expired.length} dokumen.`,
       );
 
       scheduleEvents.emit("update", { type: "REFRESH_SCHEDULES" });
@@ -222,8 +332,7 @@ export const scheduleController = {
   async handleBaileysCallback({ body }: any) {
     const { scheduleId, status, errorMessage } = body;
 
-    await db
-      .collection("schedules")
+    await scheduleCollection()
       .doc(scheduleId)
       .update({
         status,
@@ -289,8 +398,11 @@ export const scheduleController = {
     );
     if (query.status) q = q.where("status", "==", query.status);
 
-    const snap = await q.orderBy("scheduledAt", "desc").get();
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // Urutkan di kode, bukan orderBy, agar tidak butuh composite index untuk tiap koleksi
+    const snap = await q.get();
+    return snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }) as ScheduleDoc)
+      .sort((a, b) => b.scheduledAt - a.scheduledAt);
   },
 
   async getScheduleById({ params, uid, set }: any) {
@@ -331,6 +443,7 @@ export const scheduleController = {
       ...updates,
       status: "pending",
       errorMessage: null,
+      retryCount: 0,
       updatedAt: Date.now(),
     });
 

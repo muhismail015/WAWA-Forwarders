@@ -1,4 +1,5 @@
 import apiPackageJson from "../../package.json";
+import { INSTANCE_ID, SCHEDULE_COLLECTION } from "./schedule.controller";
 
 export const checkVersion = async () => {
   return {
@@ -6,5 +7,7 @@ export const checkVersion = async () => {
     name: apiPackageJson.name,
     version: apiPackageJson.version || "1.0.0",
     environment: process.env.NODE_ENV || "development",
+    instance: INSTANCE_ID,
+    scheduleCollection: SCHEDULE_COLLECTION,
   };
 };
