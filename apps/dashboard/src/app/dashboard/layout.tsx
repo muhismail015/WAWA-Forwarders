@@ -1,19 +1,84 @@
 "use client";
 
 import { useAuth } from "@/context/AuthContext";
+import {
+  CalendarIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  HomeIcon,
+  LogoutIcon,
+  MenuIcon,
+  ShieldIcon,
+  UserIcon,
+} from "@/components/icons";
+import { API_BASE_URL } from "@/lib/schedules";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, useRef } from "react";
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL;
+import { useEffect, useState, useRef, type ComponentType, type SVGProps } from "react";
 
 type ApiInfo = {
-  status: string;
-  name: string;
   version: string;
-  environment: string;
+  scheduleCollection?: string;
 };
+
+type NavItem = {
+  name: string;
+  href: string;
+  icon: ComponentType<SVGProps<SVGSVGElement>>;
+  adminOnly?: boolean;
+};
+
+const NAVIGATION: { group: string; items: NavItem[] }[] = [
+  {
+    group: "Menu",
+    items: [
+      { name: "Ringkasan", href: "/dashboard", icon: HomeIcon },
+      { name: "Jadwal Postingan", href: "/dashboard/schedule", icon: CalendarIcon },
+    ],
+  },
+  {
+    group: "Pengaturan",
+    items: [
+      { name: "Akun", href: "/dashboard/account", icon: UserIcon },
+      {
+        name: "Whitelist Email",
+        href: "/dashboard/whitelist",
+        icon: ShieldIcon,
+        adminOnly: true,
+      },
+    ],
+  },
+];
+
+function Avatar({
+  photoURL,
+  email,
+  size,
+}: {
+  photoURL: string | null;
+  email: string | null;
+  size: number;
+}) {
+  return photoURL ? (
+    <Image
+      width={size}
+      height={size}
+      src={photoURL}
+      alt=""
+      className="shrink-0 rounded-full object-cover"
+      style={{ width: size, height: size }}
+    />
+  ) : (
+    <div
+      className="flex shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-semibold text-white"
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
+      {email?.charAt(0).toUpperCase()}
+    </div>
+  );
+}
 
 export default function DashboardLayout({
   children,
@@ -25,54 +90,30 @@ export default function DashboardLayout({
   const pathname = usePathname();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [apiVersion, setApiVersion] = useState<ApiInfo>({
-    status: "unknown",
-    name: "-",
-    version: "-",
-    environment: "unknown",
-  });
-  const [isApiOnline, setIsApiOnline] = useState<boolean>(true);
+  const [apiInfo, setApiInfo] = useState<ApiInfo | null>(null);
+  const [isApiOnline, setIsApiOnline] = useState<boolean | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // 💡 FETCH VERSI API ENGINE DARI ELYSIA BACKEND
+  // Status & versi API, dicek ulang tiap menit
   useEffect(() => {
     const fetchApiInfo = async () => {
       try {
         const res = await fetch(`${API_BASE_URL}/api/info`);
-        if (res.ok) {
-          const data = (await res.json()) as ApiInfo;
-          setApiVersion({
-            status: data.status,
-            name: data.name,
-            version: data.version,
-            environment: data.environment,
-          });
-          setIsApiOnline(true);
-        } else {
-          setIsApiOnline(false);
-          setApiVersion({
-            status: "offline",
-            name: "-",
-            version: "-",
-            environment: "unknown",
-          });
-        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        setApiInfo((await res.json()) as ApiInfo);
+        setIsApiOnline(true);
       } catch (error) {
-        console.error("Gagal mengambil info versi Elysia API:", error);
+        console.error("Gagal mengambil info API:", error);
         setIsApiOnline(false);
-        setApiVersion({
-          status: "offline",
-          name: "-",
-          version: "-",
-          environment: "unknown",
-        });
       }
     };
 
-    fetchApiInfo();
+    void fetchApiInfo();
+    const interval = window.setInterval(fetchApiInfo, 60000);
+    return () => window.clearInterval(interval);
   }, []);
 
-  // 1. Close Profile Dropdown saat klik di luar
+  // Tutup dropdown saat klik di luar, tutup dropdown & drawer dengan Escape
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (
@@ -82,251 +123,230 @@ export default function DashboardLayout({
         setIsProfileOpen(false);
       }
     };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setIsProfileOpen(false);
+      setIsSidebarOpen(false);
+    };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
   }, []);
 
-  // 2. Lock scroll body saat Sidebar Mobile Terbuka
+  // Kunci scroll body saat drawer mobile terbuka
   useEffect(() => {
-    if (isSidebarOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "unset";
-    }
+    document.body.style.overflow = isSidebarOpen ? "hidden" : "";
     return () => {
-      document.body.style.overflow = "unset";
+      document.body.style.overflow = "";
     };
   }, [isSidebarOpen]);
 
-  // 3. Redirect jika tidak terautentikasi
+  // Redirect jika tidak terautentikasi
   useEffect(() => {
     if (!loading && !user) {
-      router.push("/login");
+      router.replace("/login");
     }
   }, [user, loading, router]);
 
   if (loading || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-900 text-slate-400">
-        Memuat sistem...
+      <div className="flex min-h-screen items-center justify-center bg-white">
+        <p className="text-sm text-slate-500" role="status">
+          Memuat dashboard...
+        </p>
       </div>
     );
   }
 
-  // NAVIGASI DENGAN SUB / CATEGORY
-  const navigationGroups = [
-    {
-      groupName: "Fitur Utama",
-      items: [
-        {
-          name: "Overview Dashboard",
-          href: "/dashboard",
-          show: true,
-          icon: "📊",
-        },
-        {
-          name: "Channel Scheduler",
-          href: "/dashboard/schedule",
-          show: true,
-          icon: "📅",
-        },
-      ],
-    },
-    {
-      groupName: "Sistem & Pengaturan",
-      items: [
-        {
-          name: "Pengaturan Akun",
-          href: "/dashboard/account",
-          show: true,
-          icon: "👤",
-        },
-        {
-          name: "Whitelist Email",
-          href: "/dashboard/whitelist",
-          show: isSuperAdmin,
-          icon: "🛡️",
-        },
-      ],
-    },
-  ];
+  const displayName = user.displayName || user.email?.split("@")[0] || "Pengguna";
+  const isTestData =
+    apiInfo?.scheduleCollection && apiInfo.scheduleCollection !== "schedules";
 
   return (
     <div className="flex min-h-screen bg-slate-50">
-      {/* 💡 OVERLAY BLUR BACKDROP (MOBILE) */}
+      {/* Backdrop drawer (mobile) */}
       <div
         onClick={() => setIsSidebarOpen(false)}
-        className={`fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm transition-opacity duration-300 md:hidden ${
-          isSidebarOpen
-            ? "opacity-100 pointer-events-auto"
-            : "opacity-0 pointer-events-none"
+        className={`fixed inset-0 z-40 bg-slate-900/50 transition-opacity duration-200 md:hidden ${
+          isSidebarOpen ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
         aria-hidden="true"
       />
 
-      {/* 💡 2. SIDEBAR (FIXED / STICKY 100VH) */}
+      {/* SIDEBAR */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex flex-col h-screen w-64 transform bg-slate-900 text-white transition-transform duration-300 ease-in-out md:sticky md:top-0 md:translate-x-0 shrink-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex h-screen w-64 shrink-0 flex-col bg-slate-900 text-slate-300 transition-transform duration-200 ease-out md:sticky md:top-0 md:translate-x-0 ${
           isSidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
+        aria-label="Navigasi utama"
       >
-        {/* Sidebar Header (shrink-0) */}
-        <div className="flex h-16 items-center justify-between px-6 border-b border-slate-800 shrink-0">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500 font-bold text-white text-sm">
+        <div className="flex h-16 shrink-0 items-center justify-between px-5">
+          <Link href="/dashboard" className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500 text-sm font-bold text-white">
               W
-            </div>
-            <span className="font-bold text-lg text-white">WAWA API</span>
-          </div>
+            </span>
+            <span className="text-base font-semibold text-white">
+              WAWA Scheduler
+            </span>
+          </Link>
           <button
-            className="md:hidden text-slate-400 hover:text-white p-1 rounded-lg transition"
+            type="button"
+            className="rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white md:hidden"
             onClick={() => setIsSidebarOpen(false)}
-            aria-label="Tutup Sidebar"
+            aria-label="Tutup menu"
           >
-            ✕
+            <CloseIcon className="h-5 w-5" />
           </button>
         </div>
 
-        {/* 💡 AREA NAVIGASI (MENGAMBIL KELUASAN RUANG & HANYA INI YANG BISA DI-SCROLL) */}
-        <nav className="flex-1 overflow-y-auto px-4 py-6 space-y-6">
-          {navigationGroups.map((group) => (
-            <div key={group.groupName} className="space-y-2">
-              <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                {group.groupName}
-              </p>
-              <div className="space-y-1">
-                {group.items
-                  .filter((item) => item.show)
-                  .map((item) => (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      onClick={() => setIsSidebarOpen(false)}
-                      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-xs font-semibold transition ${
-                        pathname === item.href
-                          ? "bg-emerald-600 text-white shadow-sm shadow-emerald-600/50"
-                          : "text-slate-400 hover:bg-slate-800 hover:text-white"
-                      }`}
-                    >
-                      <span>{item.icon}</span>
-                      <span>{item.name}</span>
-                    </Link>
-                  ))}
+        <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
+          {NAVIGATION.map((section) => {
+            const items = section.items.filter(
+              (item) => !item.adminOnly || isSuperAdmin,
+            );
+            if (items.length === 0) return null;
+            return (
+              <div key={section.group}>
+                <p className="px-3 pb-2 text-xs font-medium text-slate-500">
+                  {section.group}
+                </p>
+                <ul className="space-y-0.5">
+                  {items.map((item) => {
+                    const isActive = pathname === item.href;
+                    const NavIcon = item.icon;
+                    return (
+                      <li key={item.href}>
+                        <Link
+                          href={item.href}
+                          onClick={() => setIsSidebarOpen(false)}
+                          aria-current={isActive ? "page" : undefined}
+                          className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                            isActive
+                              ? "bg-white/10 text-white"
+                              : "text-slate-400 hover:bg-white/5 hover:text-white"
+                          }`}
+                        >
+                          <NavIcon
+                            className={`h-5 w-5 ${isActive ? "text-emerald-400" : ""}`}
+                          />
+                          {item.name}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </nav>
 
-        {/* 💡 TOMBOL LOGOUT (DIKELUARKAN DARI SCROLL NAV & DIKUNCI TEPAT DI ATAS FOOTER SIDEBAR) */}
-        <div className="p-4 border-t border-slate-800/80 shrink-0">
-          <button
-            onClick={logout}
-            className="w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-xs font-semibold text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition"
-          >
-            <span>🚪</span>
-            <span>Keluar / Sign Out</span>
-          </button>
-        </div>
-
-        {/* 💡 FOOTER SIDEBAR (VERSI ELYSIA API) */}
-        <div className="p-4 border-t border-slate-800 bg-slate-950/60 shrink-0 text-center">
-          <p className="text-[11px] font-medium text-slate-400">API Version</p>
-          <p className="text-[10px] font-mono text-emerald-400 mt-0.5">
-            v{apiVersion.version}
-          </p>
+        {/* Status sistem */}
+        <div className="shrink-0 border-t border-white/10 px-5 py-4 text-xs">
+          <div className="flex items-center gap-2">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                isApiOnline === null
+                  ? "bg-slate-500"
+                  : isApiOnline
+                    ? "bg-emerald-400"
+                    : "bg-rose-500"
+              }`}
+              aria-hidden="true"
+            />
+            <span className="text-slate-300">
+              {isApiOnline === null
+                ? "Memeriksa server..."
+                : isApiOnline
+                  ? "Server terhubung"
+                  : "Server tidak terhubung"}
+            </span>
+          </div>
+          {apiInfo && (
+            <p className="mt-1 pl-4 text-slate-500">
+              API v{apiInfo.version.replace(/^v/, "")}
+              {isTestData && (
+                <>
+                  {" · "}
+                  <span className="text-amber-400" title="Koleksi Firestore yang dipakai API">
+                    data uji ({apiInfo.scheduleCollection})
+                  </span>
+                </>
+              )}
+            </p>
+          )}
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <div className="flex flex-1 flex-col min-w-0">
-        {/* 💡 HEADER / TOPBAR (STICKY TOP) */}
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b bg-white/95 backdrop-blur px-6 shadow-sm">
+      {/* KONTEN */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
           <button
-            className="text-slate-600 hover:text-slate-900 md:hidden p-1 rounded-lg transition"
+            type="button"
+            className="-ml-1 rounded-md p-1.5 text-slate-600 hover:bg-slate-100 md:hidden"
             onClick={() => setIsSidebarOpen(true)}
-            aria-label="Buka Sidebar"
+            aria-label="Buka menu"
           >
-            ☰
+            <MenuIcon className="h-5 w-5" />
           </button>
+          <span className="text-sm font-semibold text-slate-900 md:hidden">
+            WAWA Scheduler
+          </span>
 
           <div className="relative ml-auto" ref={dropdownRef}>
             <button
-              onClick={() => setIsProfileOpen(!isProfileOpen)}
-              className="flex items-center gap-3 rounded-full py-1 px-2 hover:bg-slate-100 transition text-left"
+              type="button"
+              onClick={() => setIsProfileOpen((open) => !open)}
+              aria-expanded={isProfileOpen}
+              aria-haspopup="menu"
+              className="flex items-center gap-2.5 rounded-lg p-1 pr-2 text-left transition hover:bg-slate-100"
             >
-              {/* Foto Profil / Avatar */}
-              {user.photoURL ? (
-                <Image
-                  width={36}
-                  height={36}
-                  src={user.photoURL}
-                  alt="Avatar"
-                  className="h-9 w-9 rounded-full object-cover border border-slate-200 shrink-0"
-                />
-              ) : (
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">
-                  {user.email?.charAt(0).toUpperCase()}
-                </div>
-              )}
-
-              {/* 💡 NAMA DAN EMAIL LANGSUNG MUNCUL DI HEADER */}
-              <div className="hidden sm:flex flex-col max-w-45 leading-tight">
-                <span className="text-xs font-semibold text-slate-800 truncate">
-                  {user.displayName || "Pengguna WAWA"}
+              <Avatar photoURL={user.photoURL} email={user.email} size={32} />
+              <span className="hidden max-w-48 flex-col leading-tight sm:flex">
+                <span className="truncate text-sm font-medium text-slate-800">
+                  {displayName}
                 </span>
-                <span className="text-[11px] text-slate-500 truncate">
+                <span className="truncate text-xs text-slate-500">
                   {user.email}
                 </span>
-              </div>
-
-              {/* Icon Arrow Dropdown */}
-              {/* <span className="text-xs text-slate-400 hidden sm:inline">
-                {isProfileOpen ? "▲" : "▼"}
-              </span> */}
+              </span>
+              <ChevronDownIcon className="hidden h-4 w-4 text-slate-400 sm:block" />
             </button>
 
             {isProfileOpen && (
-              <div className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-100 bg-white p-4 shadow-xl z-50 space-y-3">
-                <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-                  {user.photoURL ? (
-                    <Image
-                      width={40}
-                      height={40}
-                      src={user.photoURL}
-                      alt="Avatar"
-                      className="h-10 w-10 rounded-full"
-                    />
-                  ) : (
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-600 font-bold text-white">
-                      {user.email?.charAt(0).toUpperCase()}
-                    </div>
-                  )}
-                  <div className="overflow-hidden">
-                    <p className="text-sm font-semibold text-slate-800 truncate">
-                      {user.displayName || "Pengguna WAWA"}
-                    </p>
-                    <p className="text-xs text-slate-500 truncate">
-                      {user.email}
-                    </p>
-                    <span className="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 uppercase">
-                      {isSuperAdmin ? "Super Admin" : "User Standard"}
-                    </span>
-                  </div>
+              <div
+                role="menu"
+                className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-lg"
+              >
+                <div className="border-b border-slate-100 px-3 pb-3 pt-2">
+                  <p className="truncate text-sm font-medium text-slate-900">
+                    {displayName}
+                  </p>
+                  <p className="truncate text-xs text-slate-500">{user.email}</p>
+                  <p className="mt-1 text-xs text-emerald-700">
+                    {isSuperAdmin ? "Super Admin" : "Staf"}
+                  </p>
                 </div>
-
-                <div className="space-y-1">
+                <div className="pt-1">
                   <Link
                     href="/dashboard/account"
+                    role="menuitem"
                     onClick={() => setIsProfileOpen(false)}
-                    className="block rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
                   >
-                    Pengaturan Akun
+                    <UserIcon className="h-4 w-4 text-slate-400" />
+                    Akun
                   </Link>
                   <button
+                    type="button"
+                    role="menuitem"
                     onClick={logout}
-                    className="w-full text-left rounded-lg px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition"
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-rose-600 hover:bg-rose-50"
                   >
-                    Keluar / Sign Out
+                    <LogoutIcon className="h-4 w-4" />
+                    Keluar
                   </button>
                 </div>
               </div>
@@ -334,28 +354,12 @@ export default function DashboardLayout({
           </div>
         </header>
 
-        {/* Main Content */}
-        <main className="flex-1 p-6">{children}</main>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {children}
+        </main>
 
-        {/* 💡 FOOTER MAIN CONTENT */}
-        <footer className="border-t border-slate-200 bg-white px-6 py-4 text-center sm:text-left flex flex-col sm:flex-row justify-between items-center gap-2 text-xs text-slate-500">
-          <p>© {new Date().getFullYear()} WAWA Environment. Uyyeah.</p>
-          <div className="flex items-center gap-3 text-slate-400">
-            <span className="flex items-center gap-1.5">
-              Status API:{" "}
-              <strong
-                className={isApiOnline ? "text-emerald-600" : "text-rose-600"}
-              >
-                {isApiOnline ? "Online" : "Offline"}
-              </strong>
-            </span>
-            <span>•</span>
-            <span>
-              {apiVersion.version.startsWith("v")
-                ? apiVersion.version
-                : `v${apiVersion.version}`}
-            </span>
-          </div>
+        <footer className="px-4 py-4 text-center text-xs text-slate-400 sm:px-6">
+          © {new Date().getFullYear()} Yayasan Indah Berbagi
         </footer>
       </div>
     </div>

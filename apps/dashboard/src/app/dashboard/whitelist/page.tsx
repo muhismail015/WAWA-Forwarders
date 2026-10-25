@@ -1,7 +1,20 @@
 "use client";
 
-import { useAuth } from "@/context/AuthContext";
-import { useEffect, useState } from "react";
+import {
+  useAuth,
+  ALLOWED_DOMAIN,
+  SUPER_ADMIN_EMAIL,
+} from "@/context/AuthContext";
+import {
+  Card,
+  ErrorBanner,
+  PageHeader,
+  Toast,
+  primaryButton,
+  useNotice,
+} from "@/components/ui";
+import { API_BASE_URL } from "@/lib/schedules";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface WhitelistItem {
   id: string;
@@ -10,99 +23,69 @@ interface WhitelistItem {
   createdAt: number;
 }
 
+// Terima "nama" atau "nama@indahberbagi.org"
+const normalizeEmail = (input: string) => {
+  const value = input.trim().toLowerCase();
+  return value.includes("@") ? value : `${value}@${ALLOWED_DOMAIN}`;
+};
+
 export default function WhitelistPage() {
   const { user, isSuperAdmin } = useAuth();
+  const { notice, show, dismiss } = useNotice();
   const [whitelist, setWhitelist] = useState<WhitelistItem[]>([]);
   const [newEmail, setNewEmail] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [inputError, setInputError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [fetching, setFetching] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
-  const API_BASE_URL =
-    process.env.NEXT_PUBLIC_API_URL || "http://localhost:6100";
-
-  const fetchWhitelist = async () => {
-    if (!user) {
-      setWhitelist([]);
-      setFetching(false);
-      return;
-    }
-
-    setFetching(true);
-
+  const fetchWhitelist = useCallback(async () => {
+    if (!user) return;
     try {
       const token = await user.getIdToken();
       const res = await fetch(`${API_BASE_URL}/api/whitelist`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-
-      if (res.ok) {
-        const data = await res.json();
-        setWhitelist(data as WhitelistItem[]);
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setWhitelist((await res.json()) as WhitelistItem[]);
+      setFetchError(null);
     } catch (error) {
       console.error("Gagal mengambil data whitelist:", error);
+      setFetchError(error instanceof Error ? error.message : "Terjadi kesalahan");
     } finally {
       setFetching(false);
     }
-  };
+  }, [user]);
 
   useEffect(() => {
-    let isActive = true;
+    if (!user) return;
+    const timeout = window.setTimeout(() => {
+      void fetchWhitelist();
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, [user, fetchWhitelist]);
 
-    const loadWhitelist = async () => {
-      if (!user) {
-        if (isActive) {
-          setWhitelist([]);
-          setFetching(false);
-        }
-        return;
-      }
-
-      if (isActive) {
-        setFetching(true);
-      }
-
-      try {
-        const token = await user.getIdToken();
-        const res = await fetch(`${API_BASE_URL}/api/whitelist`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-
-        if (!isActive) return;
-
-        if (res.ok) {
-          const data = await res.json();
-          setWhitelist(data as WhitelistItem[]);
-        }
-      } catch (error) {
-        if (isActive) {
-          console.error("Gagal mengambil data whitelist:", error);
-        }
-      } finally {
-        if (isActive) {
-          setFetching(false);
-        }
-      }
-    };
-
-    void loadWhitelist();
-
-    return () => {
-      isActive = false;
-    };
-  }, [user, API_BASE_URL]);
+  const sorted = useMemo(
+    () => [...whitelist].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+    [whitelist],
+  );
 
   // Tambah email ke Whitelist
   const handleAddEmail = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newEmail || !user) return;
+    if (!newEmail.trim() || !user) return;
 
-    if (!newEmail.endsWith("@indahberbagi.org")) {
-      alert("Email harus menggunakan domain @indahberbagi.org!");
+    const email = normalizeEmail(newEmail);
+    if (!email.endsWith(`@${ALLOWED_DOMAIN}`)) {
+      setInputError(`Email harus memakai domain @${ALLOWED_DOMAIN}.`);
+      return;
+    }
+    if (whitelist.some((item) => item.email === email)) {
+      setInputError(`${email} sudah ada di whitelist.`);
       return;
     }
 
-    setLoading(true);
+    setSaving(true);
     try {
       const token = await user.getIdToken();
       const res = await fetch(`${API_BASE_URL}/api/whitelist`, {
@@ -112,165 +95,195 @@ export default function WhitelistPage() {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          email: newEmail.trim().toLowerCase(),
+          email,
           addedBy: user.email, // Mencatat email Super Admin yang menambahkan
         }),
       });
 
-      if (res.ok) {
-        alert("Email berhasil ditambahkan ke whitelist!");
-        setNewEmail("");
-        fetchWhitelist();
-      } else {
-        const err = (await res.json()) as { error: string };
-        alert(`Gagal: ${err.error || "Gagal menambah email"}`);
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(err.error || `HTTP ${res.status}`);
       }
+
+      show({ type: "success", text: `${email} sekarang bisa masuk.` });
+      setNewEmail("");
+      void fetchWhitelist();
     } catch (error: unknown) {
-      alert(`Error: ${(error as Error).message}`);
+      show({
+        type: "error",
+        text: `Gagal menambahkan: ${(error as Error).message}`,
+      });
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
   // Hapus email dari Whitelist
-  const handleDelete = async (id: string, email: string) => {
-    if (!user || !confirm(`Yakin ingin menghapus ${email} dari whitelist?`))
+  const handleDelete = async (item: WhitelistItem) => {
+    if (
+      !user ||
+      !confirm(
+        `Hapus ${item.email} dari whitelist? Akun ini akan langsung keluar dari dashboard.`,
+      )
+    )
       return;
 
     try {
       const token = await user.getIdToken();
-      const res = await fetch(`${API_BASE_URL}/api/whitelist/${id}`, {
+      const res = await fetch(`${API_BASE_URL}/api/whitelist/${item.id}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
-
-      if (res.ok) {
-        fetchWhitelist();
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      show({ type: "success", text: `${item.email} dihapus dari whitelist.` });
+      void fetchWhitelist();
     } catch (error) {
       console.error("Gagal menghapus email:", error);
+      show({
+        type: "error",
+        text: `Gagal menghapus: ${(error as Error).message}`,
+      });
     }
   };
 
   if (!isSuperAdmin) {
     return (
-      <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-rose-700">
-        <h2 className="font-bold">Akses Ditolak</h2>
-        <p className="text-sm mt-1">
-          Hanya Super Admin yang dapat mengelola whitelist email.
-        </p>
+      <div className="space-y-6">
+        <PageHeader title="Whitelist Email" />
+        <Card>
+          <p className="text-sm font-medium text-slate-900">
+            Halaman ini khusus Super Admin
+          </p>
+          <p className="mt-1 text-sm text-slate-500">
+            Hubungi Super Admin kalau ada staf yang perlu ditambahkan atau
+            dihapus aksesnya.
+          </p>
+        </Card>
       </div>
     );
   }
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-800">
-          Whitelist Management
-        </h1>
-        <p className="text-sm text-slate-500">
-          Kelola email pengguna yang diizinkan mengakses dashboard scheduler
-          ini.
-        </p>
-      </div>
+    <div className="max-w-4xl space-y-6">
+      <PageHeader
+        title="Whitelist Email"
+        description="Hanya email di daftar ini yang bisa masuk ke dashboard."
+      />
 
-      {/* FORM TAMBAH WHITELIST */}
-      <div className="rounded-xl border bg-white p-6 shadow-sm w-full">
-        <h2 className="text-sm font-bold uppercase text-slate-500 mb-3">
-          Tambah Email Baru
-        </h2>
-        <form
-          onSubmit={handleAddEmail}
-          className="flex flex-col lg:flex-row gap-3 max-w-lg"
-        >
-          <input
-            type="email"
-            placeholder="nama@indahberbagi.org"
-            value={newEmail}
-            onChange={(e) => setNewEmail(e.target.value)}
-            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500"
-            required
-          />
-          <button
-            type="submit"
-            disabled={loading}
-            className="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:bg-slate-400"
-          >
-            {loading ? "Menyimpan..." : "+ Tambah"}
-          </button>
-        </form>
-      </div>
-
-      {/* TABEL LIST WHITELIST */}
-      <div className="rounded-xl border bg-white shadow-sm overflow-hidden">
-        <div className="border-b bg-slate-50 px-6 py-4 flex justify-between items-center">
-          <h3 className="font-semibold text-slate-800">Daftar Terotorisasi</h3>
-          <span className="text-xs text-slate-400">
-            {whitelist.length} Email Terdaftar
-          </span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
-              <tr>
-                <th className="px-6 py-3">Email Staf</th>
-                <th className="px-6 py-3">Ditambahkan Oleh</th>
-                <th className="px-6 py-3">Tanggal Dibuat</th>
-                <th className="px-6 py-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {fetching ? (
-                <tr>
-                  <td
-                    colSpan={4}
-                    className="px-6 py-8 text-center text-slate-400"
-                  >
-                    Memuat data whitelist...
-                  </td>
-                </tr>
-              ) : whitelist.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={4}
-                    className="px-6 py-8 text-center text-slate-400"
-                  >
-                    Belum ada email yang di-whitelist.
-                  </td>
-                </tr>
-              ) : (
-                whitelist.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50">
-                    <td className="px-6 py-4 font-medium text-slate-800">
-                      {item.email}
-                    </td>
-                    <td className="px-6 py-4 text-xs text-slate-500">
-                      {item.addedBy || "System"}
-                    </td>
-                    <td className="px-6 py-4 text-xs">
-                      {item.createdAt
-                        ? new Date(item.createdAt).toLocaleDateString("id-ID")
-                        : "-"}
-                    </td>
-                    <td className="px-6 py-4 text-right">
-                      {item.email !== "muhismail@indahberbagi.org" && (
-                        <button
-                          onClick={() => handleDelete(item.id, item.email)}
-                          className="text-xs font-semibold text-rose-600 hover:underline"
-                        >
-                          Hapus
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))
+      <Card title="Tambah email">
+        <form onSubmit={handleAddEmail} noValidate>
+          <label htmlFor="new-email" className="sr-only">
+            Email staf
+          </label>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <div
+              className={`flex flex-1 items-center rounded-lg border bg-white focus-within:ring-2 ${
+                inputError
+                  ? "border-rose-400 focus-within:ring-rose-500/30"
+                  : "border-slate-300 focus-within:border-emerald-500 focus-within:ring-emerald-500/30"
+              }`}
+            >
+              <input
+                id="new-email"
+                type="text"
+                inputMode="email"
+                autoComplete="off"
+                placeholder="nama"
+                value={newEmail}
+                onChange={(e) => {
+                  setNewEmail(e.target.value);
+                  setInputError(null);
+                }}
+                aria-invalid={Boolean(inputError)}
+                aria-describedby="new-email-hint"
+                className="min-w-0 flex-1 rounded-lg bg-transparent px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              />
+              {!newEmail.includes("@") && (
+                <span className="pr-3 text-sm text-slate-500">
+                  @{ALLOWED_DOMAIN}
+                </span>
               )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            </div>
+            <button
+              type="submit"
+              disabled={saving || !newEmail.trim()}
+              className={primaryButton}
+            >
+              {saving ? "Menambahkan..." : "Tambah"}
+            </button>
+          </div>
+          <p
+            id="new-email-hint"
+            className={`mt-2 text-xs ${inputError ? "text-rose-600" : "text-slate-500"}`}
+            role={inputError ? "alert" : undefined}
+          >
+            {inputError ??
+              "Ketik nama depan email, atau tempel email lengkap. Akses berlaku begitu disimpan."}
+          </p>
+        </form>
+      </Card>
+
+      {fetchError && (
+        <ErrorBanner
+          message={`Daftar whitelist gagal dimuat: ${fetchError}`}
+          onRetry={() => void fetchWhitelist()}
+        />
+      )}
+
+      <Card
+        title="Email terdaftar"
+        description={fetching ? undefined : `${whitelist.length} email`}
+        bodyClassName=""
+      >
+        {fetching ? (
+          <p className="px-4 py-8 text-center text-sm text-slate-500 sm:px-6">
+            Memuat daftar...
+          </p>
+        ) : sorted.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-slate-500 sm:px-6">
+            Belum ada email terdaftar. Tambahkan email staf lewat form di atas.
+          </p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {sorted.map((item) => {
+              const isOwner = item.email === SUPER_ADMIN_EMAIL;
+              return (
+                <li
+                  key={item.id}
+                  className="flex items-center justify-between gap-4 px-4 py-3 sm:px-6"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-slate-900">
+                      {item.email}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-slate-500">
+                      {item.createdAt
+                        ? `Ditambahkan ${new Date(item.createdAt).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}`
+                        : "Tanggal tidak tercatat"}
+                      {item.addedBy && ` oleh ${item.addedBy}`}
+                    </p>
+                  </div>
+                  {isOwner ? (
+                    <span className="shrink-0 text-xs text-slate-400">
+                      Super Admin
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(item)}
+                      className="shrink-0 rounded-md px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                    >
+                      Hapus
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+
+      <Toast notice={notice} onClose={dismiss} />
     </div>
   );
 }
