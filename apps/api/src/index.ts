@@ -5,6 +5,10 @@ import { scheduleRoutes } from "./routes/schedule.routes.js";
 import { uploadRoutes } from "./routes/upload.routes.js";
 import { whitelistRoutes } from "./routes/whitelist.routes.js";
 import { healthRoutes } from "./routes/health.routes.js";
+import {
+  INSTANCE_ID,
+  SCHEDULE_COLLECTION,
+} from "./controllers/schedule.controller";
 
 const app = new Elysia()
   .use(
@@ -42,3 +46,22 @@ const app = new Elysia()
   .listen(process.env.PORT || 3000);
 
 console.log(`[api] Elysia jalan di http://localhost:${app.server?.port}`);
+console.log(`[api] Instance        : ${INSTANCE_ID}`);
+console.log(`[api] Koleksi jadwal  : ${SCHEDULE_COLLECTION}`);
+console.log(`[api] BAILEYS_API_URL : ${process.env.BAILEYS_API_URL || "(kosong!)"}`);
+
+// Cek awal supaya salah alamat atau bot mati langsung kelihatan di console
+fetch(`${process.env.BAILEYS_API_URL}/health`, {
+  signal: AbortSignal.timeout(5000),
+})
+  .then((res) => res.json())
+  .then((health: any) =>
+    console.log(
+      `[api] ✅ Baileys bisa dihubungi (connected WA: ${health.connected ?? "?"})`,
+    ),
+  )
+  .catch((err) =>
+    console.error(
+      `[api] ⚠️ Baileys TIDAK bisa dihubungi di ${process.env.BAILEYS_API_URL}: ${err.message}`,
+    ),
+  );

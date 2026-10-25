@@ -1,9 +1,11 @@
 import { Elysia } from "elysia";
 import { authAdmin } from "./admin";
 
+export const SUPER_ADMIN_EMAIL = "muhismail@indahberbagi.org";
+
 /**
  * Dipakai dengan .use(authPlugin) di route yang butuh login.
- * Setelah dipakai, context akan punya `uid` (dari Firebase ID token).
+ * Setelah dipakai, context akan punya `uid` dan `email` (dari Firebase ID token).
  */
 export const authPlugin = new Elysia({ name: "auth-plugin" }).derive(
   { as: "scoped" },
@@ -19,7 +21,10 @@ export const authPlugin = new Elysia({ name: "auth-plugin" }).derive(
 
     try {
       const decoded = await authAdmin.verifyIdToken(token);
-      return { uid: decoded.uid as string };
+      return {
+        uid: decoded.uid as string,
+        email: (decoded.email ?? "").toLowerCase(),
+      };
     } catch {
       set.status = 401;
       throw new Error("Token tidak valid atau sudah kedaluwarsa");
