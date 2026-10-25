@@ -47,6 +47,7 @@ Dibaca di [src/config/index.ts](src/config/index.ts) lewat `dotenv` dan juga `--
 | `CHANNEL_JID` | Channel (newsletter); saat ini tidak dipakai di logika utama |
 | `EDUWISATA_JID` | Tujuan notifikasi reservasi Eduwisata |
 | `PORT` | Port Express API |
+| `SUPER_ADMIN_NUM` | Nomor super admin (format `628xx`, pisahkan dengan koma). Selalu lolos whitelist, tidak disimpan di DB, tidak bisa dihapus lewat `.wldel` |
 | `WHITELISTED_NUM` | Hanya dipakai oleh kode migrasi yang sedang dikomentari |
 
 File `.env.local` dan `.env.prod` di-gitignore. Jangan pernah commit isinya.

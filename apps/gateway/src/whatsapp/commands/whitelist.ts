@@ -3,7 +3,9 @@ import {
   addWhitelist,
   removeWhitelist,
   getAllWhitelist,
+  isSuperAdmin,
 } from "../../database/whitelist.js";
+import { CONFIG } from "../../config/index.js";
 import { isGroupMessage } from "../../utils/checkGroup.js";
 
 // Whitelist disimpan sebagai nomor saja (contoh: 62812345678), sama dengan
@@ -85,8 +87,20 @@ export async function whitelistCmd(sock: any, msg: any, text: string) {
       );
     }
 
-    removeWhitelist(targetNumber);
     const targetJid = `${targetNumber}@s.whatsapp.net`;
+
+    if (isSuperAdmin(targetNumber)) {
+      return sock.sendMessage(
+        jid,
+        {
+          text: `⛔ @${targetNumber} adalah super admin dan tidak bisa dihapus dari whitelist.`,
+          mentions: [targetJid],
+        },
+        { quoted: msg },
+      );
+    }
+
+    removeWhitelist(targetNumber);
 
     return sock.sendMessage(
       jid,
@@ -102,9 +116,15 @@ export async function whitelistCmd(sock: any, msg: any, text: string) {
   // 3. COMMAND: .wllist (Lihat Semua Whitelist)
   // ======================================================
   if (command === ".wllist") {
-    const rows = getAllWhitelist();
+    // Super admin ditampilkan paling atas, lalu nomor dari DB (tanpa duplikat)
+    const numbers = [
+      ...CONFIG.SUPER_ADMIN_NUMBERS,
+      ...getAllWhitelist()
+        .map((row) => row.number)
+        .filter((number) => !isSuperAdmin(number)),
+    ];
 
-    if (!rows.length) {
+    if (!numbers.length) {
       return sock.sendMessage(
         jid,
         { text: "📄 Daftar whitelist masih kosong." },
@@ -113,11 +133,12 @@ export async function whitelistCmd(sock: any, msg: any, text: string) {
     }
 
     const mentions: string[] = [];
-    const list = rows
-      .map((row, index) => {
-        const jid = `${row.number}@s.whatsapp.net`;
+    const list = numbers
+      .map((number, index) => {
+        const jid = `${number}@s.whatsapp.net`;
         mentions.push(jid);
-        return `[${index + 1}] @${row.number}`;
+        const label = isSuperAdmin(number) ? " 👑 _super admin_" : "";
+        return `[${index + 1}] @${number}${label}`;
       })
       .join("\n");
 

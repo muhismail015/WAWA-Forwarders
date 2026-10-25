@@ -1,8 +1,16 @@
 // database/whitelist.ts
 import db from "./sqlite.js";
+import { CONFIG } from "../config/index.js";
+
+// Super admin dari env SUPER_ADMIN_NUM, tidak disimpan di DB
+export function isSuperAdmin(number: string): boolean {
+  return CONFIG.SUPER_ADMIN_NUMBERS.includes(number);
+}
 
 // Fungsi untuk mengecek apakah suatu nomor terdaftar di whitelist
 export function isWhitelisted(number: string): boolean {
+  if (isSuperAdmin(number)) return true;
+
   const row = db
     .prepare("SELECT 1 FROM wa_whitelist WHERE number = ?")
     .get(number);
