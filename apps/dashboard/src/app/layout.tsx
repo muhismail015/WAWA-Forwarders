@@ -5,8 +5,9 @@ import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"] });
 export const metadata: Metadata = {
-  title: "WAWA Forwarder - Dashboard",
-  description: "WhatsApp Scheduler Management System",
+  title: "WAWA Scheduler",
+  description:
+    "Jadwalkan postingan teks, gambar, dan video ke saluran WhatsApp Indah Berbagi Foundation.",
 };
 
 export default function RootLayout({

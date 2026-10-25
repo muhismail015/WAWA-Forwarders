@@ -10,19 +10,15 @@ export default function RootPage() {
 
   useEffect(() => {
     if (!loading) {
-      if (user) {
-        router.push("/dashboard");
-      } else {
-        router.push("/login");
-      }
+      router.replace(user ? "/dashboard" : "/login");
     }
   }, [user, loading, router]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50">
-      <div className="animate-pulse text-slate-500 font-medium">
-        Memeriksa autentikasi...
-      </div>
+    <div className="flex min-h-screen items-center justify-center bg-white">
+      <p className="text-sm text-slate-500" role="status">
+        Memeriksa sesi login...
+      </p>
     </div>
   );
 }
