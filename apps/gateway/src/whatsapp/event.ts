@@ -4,9 +4,8 @@ import qrcode from "qrcode-terminal";
 import { forwarder } from "./commands/forwarder.js";
 import { isWhitelisted } from "../database/whitelist.js";
 import { addToQueue } from "../queue/messageQueue.js";
-import { startApiServer } from "../api/index.js";
+import { markDisconnected, setActiveSock } from "../api/index.js";
 import { checkAndSendEduwisata } from "./automations/eduwisata.js";
-import { setWaSocket } from "../api/controllers/webhook.controller.js";
 
 export function registerEvents(sock: any) {
   sock.ev.on("messages.upsert", async ({ messages }: { messages: any[] }) => {
@@ -81,9 +80,8 @@ export function registerEvents(sock: any) {
       }
 
       if (connection === "open") {
-        console.log("✅ CONNECTED");
-        setWaSocket(sock);
-        startApiServer(sock);
+        console.log(`✅ CONNECTED sebagai ${sock.user?.id ?? "-"}`);
+        setActiveSock(sock);
         checkAndSendEduwisata(sock);
       }
 
@@ -100,9 +98,19 @@ export function registerEvents(sock: any) {
       //   }
       // }
       if (connection === "close") {
-        console.log("❌ Koneksi terputus:", lastDisconnect?.error);
-
         const statusCode = (lastDisconnect?.error as any)?.output?.statusCode;
+        const reasonName =
+          (Object.entries(DisconnectReason).find(
+            ([, code]) => code === statusCode,
+          )?.[0] as string | undefined) ?? "unknown";
+        const reason = `${statusCode ?? "-"} ${reasonName}: ${lastDisconnect?.error?.message ?? "-"}`;
+
+        console.log(`❌ Koneksi terputus (${reason})`);
+        console.log(
+          "⚠️ Selama terputus, kiriman jadwal dibalas 503 dan akan di-retry oleh API.",
+        );
+        markDisconnected(sock, reason);
+
         const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
         if (shouldReconnect) {

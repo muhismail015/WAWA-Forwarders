@@ -6,40 +6,58 @@ import {
 } from "../../database/whitelist.js";
 import { isGroupMessage } from "../../utils/checkGroup.js";
 
+// Whitelist disimpan sebagai nomor saja (contoh: 62812345678), sama dengan
+// format yang dicek isWhitelisted() dari msg.key.participantAlt.
+async function resolveTargetNumber(
+  sock: any,
+  msg: any,
+  arg: string | undefined,
+): Promise<string> {
+  const mentioned =
+    msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
+
+  if (mentioned) {
+    let jid: string = mentioned;
+
+    // Di grup, mention biasanya berupa LID, jadi petakan dulu ke nomor HP
+    if (jid.endsWith("@lid")) {
+      const pn = await sock.signalRepository?.lidMapping?.getPNForLID(jid);
+      if (!pn) return "";
+      jid = pn;
+    }
+
+    return (jid.split("@")[0] ?? "").split(":")[0] ?? "";
+  }
+
+  // Jika input manual nomor (contoh: 628123456), bersihkan teks
+  return (arg ?? "").replace(/[^0-9]/g, "");
+}
+
 export async function whitelistCmd(sock: any, msg: any, text: string) {
   if (!isGroupMessage(msg)) return;
 
   const jid = msg.key.remoteJid;
-  const args = text.split(" ");
+  const args = text.trim().split(/\s+/);
   const command = (args[0] ?? "").toLowerCase();
 
   // ======================================================
   // 1. COMMAND: .wladd (Tambah Whitelist)
   // ======================================================
   if (command === ".wladd") {
-    let targetJid = "";
+    const targetNumber = await resolveTargetNumber(sock, msg, args[1]);
 
-    // Cek apakah ada mention (@orang)
-    if (msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.length) {
-      targetJid = msg.message.extendedTextMessage.contextInfo.mentionedJid[0];
-    } else if (args[1]) {
-      // Jika input manual nomor (contoh: 628123456), bersihkan teks dan rakit JID-nya
-      const cleanedNumber = args[1].replace(/[^0-9]/g, "");
-      if (cleanedNumber) targetJid = `${cleanedNumber}@s.whatsapp.net`;
-    }
-
-    if (!targetJid) {
+    if (!targetNumber) {
       return sock.sendMessage(
         jid,
         {
-          text: "❌ Format salah.\nContoh: `.wladd @tag` atau `.wladd 62812345678`",
+          text: "❌ Format salah / nomor tidak ditemukan.\nContoh: `.wladd @tag` atau `.wladd 62812345678`",
         },
         { quoted: msg },
       );
     }
 
-    addWhitelist(targetJid);
-    const targetNumber = targetJid.split("@")[0];
+    addWhitelist(targetNumber);
+    const targetJid = `${targetNumber}@s.whatsapp.net`;
 
     return sock.sendMessage(
       jid,
@@ -55,27 +73,20 @@ export async function whitelistCmd(sock: any, msg: any, text: string) {
   // 2. COMMAND: .wldel (Hapus Whitelist)
   // ======================================================
   if (command === ".wldel") {
-    let targetJid = "";
+    const targetNumber = await resolveTargetNumber(sock, msg, args[1]);
 
-    if (msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.length) {
-      targetJid = msg.message.extendedTextMessage.contextInfo.mentionedJid[0];
-    } else if (args[1]) {
-      const cleanedNumber = args[1].replace(/[^0-9]/g, "");
-      if (cleanedNumber) targetJid = `${cleanedNumber}@s.whatsapp.net`;
-    }
-
-    if (!targetJid) {
+    if (!targetNumber) {
       return sock.sendMessage(
         jid,
         {
-          text: "❌ Format salah.\nContoh: `.wldel @tag` atau `.wldel 62812345678`",
+          text: "❌ Format salah / nomor tidak ditemukan.\nContoh: `.wldel @tag` atau `.wldel 62812345678`",
         },
         { quoted: msg },
       );
     }
 
-    removeWhitelist(targetJid);
-    const targetNumber = targetJid.split("@")[0];
+    removeWhitelist(targetNumber);
+    const targetJid = `${targetNumber}@s.whatsapp.net`;
 
     return sock.sendMessage(
       jid,
@@ -88,7 +99,7 @@ export async function whitelistCmd(sock: any, msg: any, text: string) {
   }
 
   // ======================================================
-  // 3. COMMAND: .wlgetall (Lihat Semua Whitelist)
+  // 3. COMMAND: .wllist (Lihat Semua Whitelist)
   // ======================================================
   if (command === ".wllist") {
     const rows = getAllWhitelist();
