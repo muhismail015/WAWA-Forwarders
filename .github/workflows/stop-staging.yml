@@ -18,7 +18,7 @@ jobs:
       DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
       DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Stop wa-gateway-staging
         env:
           APP_ID: ${{ secrets.DOKPLOY_GATEWAY_STAGING_APP_ID }}
