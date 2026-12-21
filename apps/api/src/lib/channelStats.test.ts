@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   buildChannelSeries,
   jakartaDate,
+  kindToMediaType,
   messageIdsFromResult,
+  summarizeSnapshotMessage,
   parseStatsJids,
   statsCollections,
   summarizePost,
@@ -15,7 +17,12 @@ const DAY = 24 * 60 * 60 * 1000;
 // 2026-12-20 03:00 WIB = 2026-12-19T20:00:00Z
 const T0 = Date.UTC(2026, 11, 19, 20, 0, 0);
 
-const msg = (id: string, ts: number, views: number | null, reactions: number[] = []) => ({
+const msg = (
+  id: string,
+  ts: number,
+  views: number | null,
+  reactions: number[] = [],
+): ChannelSnapshot["messages"][number] => ({
   serverId: id,
   messageId: id,
   timestamp: Math.floor(ts / 1000),
@@ -140,6 +147,56 @@ describe("buildChannelSeries", () => {
   });
 
   test("tanpa snapshot: series kosong", () => {
-    expect(buildChannelSeries([], [], { now: T0, days: 30 })).toEqual({ latest: null, days: [], topPosts: [] });
+    expect(buildChannelSeries([], [], { now: T0, days: 30 })).toEqual({
+      latest: null,
+      days: [],
+      posts: [],
+      topPosts: [],
+      reactionTotals: [],
+    });
+  });
+
+  test("posts: semua postingan dalam rentang, view null di akhir, isi dari WhatsApp bila tanpa catatan", () => {
+    const messages = [
+      { ...msg("X", T0, null), kind: "image", text: "Poster  kajian" },
+      { ...msg("Y", T0, 5), kind: "poll", text: "Hadir?" },
+      { ...msg("B", T0, 7), kind: "text", text: "isi WA diabaikan" },
+      msg("Z", T0, 2),
+    ];
+    const series = buildChannelSeries([snap("2026-12-21", T0 + DAY, 4, messages)], posts, { now: T0 + DAY, days: 30 });
+    expect(series.posts.map((p) => p.messageId)).toEqual(["B", "Y", "Z", "X"]);
+    expect(series.posts.find((p) => p.messageId === "B")).toMatchObject({ summary: "Polling: Hadir?", recorded: true });
+    expect(series.posts.find((p) => p.messageId === "Y")).toMatchObject({
+      summary: "Polling: Hadir?",
+      mediaType: "poll",
+      recorded: false,
+    });
+    expect(series.posts.find((p) => p.messageId === "X")).toMatchObject({ summary: "Poster kajian", mediaType: "image" });
+    // Snapshot lama tanpa kind/text
+    expect(series.posts.find((p) => p.messageId === "Z")).toMatchObject({ summary: null, mediaType: null, recorded: false });
+    expect(series.topPosts.map((p) => p.messageId)).toEqual(["B", "Y", "Z"]);
+  });
+
+  test("reactionTotals: dijumlah per emoji, terbanyak dulu, hanya dalam rentang", () => {
+    const series = buildChannelSeries(
+      [snap("2026-12-21", T0 + DAY, 4, [msg("A", T0, 1, [1, 4]), msg("B", T0, 1, [2]), msg("OLD", T0 - 40 * DAY, 1, [9])])],
+      [],
+      { now: T0 + DAY, days: 30 },
+    );
+    expect(series.reactionTotals).toEqual([
+      { code: "❤️", count: 4 },
+      { code: "👍", count: 3 },
+    ]);
+  });
+});
+
+describe("summarizeSnapshotMessage / kindToMediaType", () => {
+  test("polling diberi awalan, teks kosong jadi null, jenis tak dikenal null", () => {
+    expect(summarizeSnapshotMessage({ kind: "poll", text: "Hadir?" })).toBe("Polling: Hadir?");
+    expect(summarizeSnapshotMessage({ kind: "image", text: "  " })).toBeNull();
+    expect(summarizeSnapshotMessage({ kind: "text", text: "a".repeat(300) })!.length).toBe(120);
+    expect(kindToMediaType("text")).toBe("none");
+    expect(kindToMediaType("other")).toBeNull();
+    expect(kindToMediaType(undefined)).toBeNull();
   });
 });
