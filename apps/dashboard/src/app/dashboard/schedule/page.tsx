@@ -32,7 +32,7 @@ import {
   type PollData,
   type ScheduleItem,
 } from "@/lib/schedules";
-import { pollDraftError, postSummary, songDraftError } from "@/lib/postContent";
+import { pollDraftError, postSummary } from "@/lib/postContent";
 import {
   apiErrorMessage,
   describeFetchError,
@@ -49,8 +49,9 @@ const isFileMedia = (type: MediaType): type is FileMediaType =>
 const ALLOWED_MIME: Record<FileMediaType, string[]> = {
   image: ["image/jpeg", "image/png", "image/webp"],
   video: ["video/mp4"],
-  // Pesan suara tahap B1 (design.md §12 / P22): hanya rekaman ogg/opus sampai konversi mp3/m4a disetujui
-  audio: ["audio/ogg", "audio/opus"],
+  // Pesan suara (design.md §12 / P22 B2): gateway mengubah MP3/M4A/AAC jadi voice note Ogg Opus.
+  // Windows/Chrome melaporkan m4a sebagai audio/x-m4a; API menyamakannya dengan audio/mp4
+  audio: ["audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/ogg", "audio/opus"],
 };
 const MAX_FILE_SIZE: Record<FileMediaType, number> = {
   image: 50 * 1024 * 1024,
@@ -61,9 +62,9 @@ const MEDIA_COPY: Record<FileMediaType, { noun: string; formats: string; placeho
   image: { noun: "gambar", formats: "JPG, PNG, WEBP", placeholder: "https://contoh.com/gambar.jpg" },
   video: { noun: "video", formats: "MP4", placeholder: "https://contoh.com/video.mp4" },
   audio: {
-    noun: "rekaman suara",
-    formats: "OGG (rekaman suara WhatsApp)",
-    placeholder: "https://contoh.com/rekaman.ogg",
+    noun: "audio",
+    formats: "MP3, M4A, OGG, AAC (dikirim sebagai pesan suara)",
+    placeholder: "https://contoh.com/kajian.mp3",
   },
 };
 // Batas caption media di WhatsApp
@@ -305,11 +306,6 @@ export default function SchedulePage() {
       setPollError(invalid);
       if (invalid) return;
     }
-    if (mediaType === "link") {
-      const invalid = songDraftError(mediaUrl, text);
-      setMediaError(invalid);
-      if (invalid) return;
-    }
 
     setLoading(true);
 
@@ -340,7 +336,7 @@ export default function SchedulePage() {
         // Polling WhatsApp tidak punya keterangan, jadi teks tidak dikirim
         text: mediaType === "poll" ? "" : text,
         mediaType,
-        mediaUrl: withFile ? finalMediaUrl : mediaType === "link" ? mediaUrl.trim() : null,
+        mediaUrl: withFile ? finalMediaUrl : null,
         mediaKey: withFile ? finalMediaKey : null,
         poll:
           mediaType === "poll"
@@ -477,7 +473,7 @@ export default function SchedulePage() {
   const textLabel =
     mediaType === "none"
       ? "Isi pesan"
-      : mediaType === "audio" || mediaType === "link"
+      : mediaType === "audio"
         ? "Teks pengantar (opsional)"
         : "Keterangan (opsional)";
 
@@ -595,37 +591,6 @@ export default function SchedulePage() {
                 </div>
               </div>
             </div>
-
-            {mediaType === "link" && (
-              <div>
-                <label htmlFor="song-link" className="mb-1.5 block text-sm font-medium text-fg-soft">
-                  Link lagu
-                </label>
-                <input
-                  id="song-link"
-                  type="url"
-                  inputMode="url"
-                  placeholder="https://open.spotify.com/track/..."
-                  value={mediaUrl}
-                  onChange={(e) => {
-                    setMediaUrl(e.target.value);
-                    setMediaError(null);
-                  }}
-                  aria-invalid={mediaError ? true : undefined}
-                  aria-describedby="song-link-hint"
-                  className={inputClass}
-                />
-                <p id="song-link-hint" className="mt-1 text-xs text-muted">
-                  YouTube, YouTube Music, atau Spotify. Pengikut melihat kartu pratinjau lagu dan bisa
-                  membukanya.
-                </p>
-                {mediaError && (
-                  <p role="alert" className="mt-1 text-xs text-rose-700 dark:text-rose-300">
-                    {mediaError}
-                  </p>
-                )}
-              </div>
-            )}
 
             {mediaType === "poll" && (
               <PollFields poll={poll} onChange={(next) => { setPoll(next); setPollError(null); }} error={pollError} />
@@ -820,8 +785,8 @@ export default function SchedulePage() {
                 placeholder={
                   mediaType === "audio"
                     ? "Dikirim sebagai pesan terpisah tepat sebelum pesan suara."
-                    : mediaType === "link"
-                      ? "Ditulis di atas link lagu, dalam pesan yang sama."
+                    : mediaType === "none"
+                      ? "Tulis pesan untuk saluran. Link (misalnya lagu YouTube/Spotify) otomatis tampil dengan pratinjau."
                       : "Tulis pesan yang akan dikirim ke saluran..."
                 }
                 className={inputClass}

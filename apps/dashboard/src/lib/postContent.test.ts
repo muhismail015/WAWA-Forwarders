@@ -1,27 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pollDraftError, postSummary, lastPosted, songDraftError } from "./postContent";
-
-describe("songDraftError", () => {
-  test("link YouTube/Spotify https lolos", () => {
-    for (const url of [
-      "https://www.youtube.com/watch?v=a",
-      "https://music.youtube.com/watch?v=a",
-      "https://youtu.be/a",
-      "https://open.spotify.com/track/a",
-      "https://spotify.link/a",
-    ])
-      expect(songDraftError(url, "")).toBeNull();
-  });
-  test("link kosong", () => expect(songDraftError(" ", "")).toMatch(/tempel/i));
-  test("bukan YouTube/Spotify atau bukan https", () => {
-    expect(songDraftError("https://evil.com/a", "")).toMatch(/YouTube/);
-    expect(songDraftError("http://youtu.be/a", "")).toMatch(/YouTube/);
-    expect(songDraftError("https://youtube.com.evil.com/a", "")).toMatch(/YouTube/);
-    expect(songDraftError("bukan url", "")).toMatch(/tidak valid/i);
-  });
-  test("pengantar berisi link lain ditolak", () =>
-    expect(songDraftError("https://youtu.be/a", "cek www.contoh.com")).toMatch(/pengantar/i));
-});
+import { pollDraftError, postSummary, lastPosted } from "./postContent";
 
 describe("pollDraftError", () => {
   const ok = { question: "Hadir kajian Ahad?", options: ["Ya", "Tidak"], multiple: false };
@@ -41,12 +19,6 @@ describe("postSummary", () => {
     ).toBe("Polling: Topik?"));
   test("pesan suara tanpa teks", () =>
     expect(postSummary({ mediaType: "audio", text: "" })).toBe("Pesan suara tanpa teks pengantar"));
-  test("lagu tanpa pengantar memakai link", () =>
-    expect(postSummary({ mediaType: "link", text: "", mediaUrl: "https://youtu.be/abc" })).toBe(
-      "Lagu: https://youtu.be/abc",
-    ));
-  test("lagu dengan pengantar memakai pengantar", () =>
-    expect(postSummary({ mediaType: "link", text: "Lagu pagi", mediaUrl: "https://youtu.be/abc" })).toBe("Lagu pagi"));
   test("media tanpa caption", () => expect(postSummary({ mediaType: "image", text: "" })).toBe("Foto tanpa keterangan"));
   test("teks apa adanya", () => expect(postSummary({ mediaType: "none", text: "Halo" })).toBe("Halo"));
 });

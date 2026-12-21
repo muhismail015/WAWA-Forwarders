@@ -13,6 +13,7 @@ import {
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useSchedules } from "@/hooks/useSchedules";
+import { ChannelStatsCard } from "@/components/stats/ChannelStatsCard";
 import { authorOf, type Author } from "@/lib/authors";
 import { BACK, FRONT } from "@/components/logo";
 import { lastPosted, postSummary } from "@/lib/postContent";
@@ -394,6 +395,8 @@ export default function OverviewDashboardPage() {
           </p>
         </Card>
       </div>
+
+      <ChannelStatsCard />
 
       <Card
         title="Aktivitas terbaru"

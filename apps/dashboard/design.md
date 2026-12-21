@@ -677,9 +677,10 @@ Di luar jangkauan: error yang terjadi di Cloudflare sebelum sampai ke worker (mi
 
 ## 12. Usulan P22: Jenis "Lagu" lewat link YouTube/Spotify, audio jadi "Pesan suara" (2026-12-22)
 
-Status: A dan B1 disetujui dan diterapkan (2026-12-22), menunggu uji di channel Testing setelah deploy. B2 belum dikerjakan. Catatan penerapan:
-- Upload API menolak audio selain `audio/ogg`/`audio/opus` dengan pesan "Untuk sementara pesan suara hanya menerima rekaman suara WhatsApp (.ogg)". Gateway juga menolak (jadwal gagal dengan alasan jelas) kalau berkas yang diunduh bukan ogg/opus, untuk jadwal audio lama.
-- Daftar host lagu ada di tiga tempat (dashboard `lib/postContent.ts`, API `lib/postContent.ts`, gateway `buildPayloads.ts`), masing-masing ada test.
+Status (2026-12-22):
+- B1 diterapkan dan terbukti: voice note `.ogg` tampil di channel Testing. Upload API menolak audio selain `audio/ogg`/`audio/opus` ("Untuk sementara pesan suara hanya menerima rekaman suara WhatsApp (.ogg)"); gateway juga menolak berkas non-ogg untuk jadwal audio lama.
+- A diterapkan lalu **dihapus lagi** atas keputusan pemilik repo: di channel, jenis "Lagu" tampil persis sama dengan jenis Teks yang berisi link (WhatsApp membuat pratinjau untuk link apa pun). Link lagu cukup ditempel di jenis Teks; placeholder isi pesan menyebutkan hal itu.
+- B2 diterapkan (2026-12-22, belum dicoba di staging). Upload kembali menerima MP3, M4A, AAC, OGG, dan OPUS (maks 16 MB). Gateway mengubah audio non-Opus jadi Ogg Opus mono 48 kHz 48 kbps lewat `ffmpeg` (`src/whatsapp/voiceNote.ts`) sebelum dikirim sebagai pesan suara. Berkas yang sudah Ogg Opus dikirim apa adanya. Image gateway ditambah paket `ffmpeg`. Test: 8 kasus di `voiceNote.test.ts`; dua di antaranya memakai ffmpeg sungguhan dan dilewati bila ffmpeg tidak terpasang. Di dalam image Docker gateway, 8/8 lulus, dan uji manual MP3 → Ogg Opus selesai dalam ±0,4 detik.
 
 ### Masalah
 
@@ -738,3 +739,77 @@ const audio = { audio: input.media.buffer, mimetype: "audio/ogg; codecs=opus", p
 - Pilihan jenis jadi 6 kartu: grid `grid-cols-2 sm:grid-cols-3` (2 baris × 3 di desktop).
 - Lintas service: gateway (payload), api (validasi + skema `mediaType`), dashboard (kartu, field link, ringkasan "Lagu: …"). Urutan deploy tetap gateway → api → dashboard.
 - Tidak menyentuh sendGuard.
+
+## 13. Usulan P23: Statistik saluran (pengikut, view, reaction) di Ringkasan (2026-12-22)
+
+Status: disetujui dan diterapkan di working copy (2026-12-22). Belum dicoba di staging, dan belum diklik di browser dalam keadaan login. Lanjutan §10 C, berdasarkan hasil uji coba di bagian itu.
+
+Catatan penerapan (berbeda dari, atau menambah, usulan di bawah):
+- Nama koleksi diturunkan dari `APP_ENV`: `channel_posts`/`channel_stats` di production, `channel_posts_dev`/`channel_stats_dev` di lingkungan lain. Tidak ada env terpisah untuk nama koleksi.
+- Channel yang dipantau diatur lewat env API `STATS_CHANNEL_JIDS` (dipisah koma). Kalau kosong, snapshot tidak berjalan dan kartu menampilkan petunjuk.
+- Snapshot harian lewat cron API pukul 03.00 WIB (`timezone: "Asia/Jakarta"`). Di luar usulan, ditambah `POST /api/stats/:jid/snapshot` (khusus Super Admin) beserta tombol "Ambil data sekarang", supaya data bisa diisi tanpa menunggu cron.
+- Gateway: `GET /api/newsletters/:jid/stats?count=100` (tetap dijaga sendGuard), dan `POST /api/messages/send` kini juga membalas `messageIds` (semua pesan, termasuk pengantar pesan suara).
+- Warna grafik memakai token `--chart-series` (terang `#047857`, gelap `#10b981`), yang lolos validator palet di kedua permukaan. Grafik garis untuk pengikut dan batang untuk view baru. Keduanya punya tooltip, navigasi panah kiri/kanan, dan tampilan tabel.
+- Test: 11 di API (`channelStats.test.ts`) dan 5 di dashboard (`channelStats.test.ts`).
+
+### Masalah
+
+Belum ada cara melihat apakah postingan dibaca. Uji coba membuktikan datanya bisa diambil: query `messages` (`type=jid`) memberi view dan reaction per pesan dalam ±200 ms, dan `newsletterMetadata` memberi jumlah pengikut.
+
+Dua hal yang harus diatasi:
+- Jadwal berstatus `posted` dihapus cron pukul 02.00 setelah 24 jam, jadi statistik tidak bisa menempel di dokumen jadwal.
+- Pesan suara dengan teks pengantar menjadi 2 pesan, sedangkan gateway sekarang hanya mengembalikan ID pesan terakhir.
+
+### Alur
+
+```
+kirim jadwal ──▶ gateway balas messageIds[] ──▶ API simpan ke channel_posts
+                                                (ringkasan isi, jenis, pembuat, waktu)
+
+cron 03.00 WIB ──▶ API ──GET /api/newsletters/:jid/stats?count=100──▶ gateway
+                    │      (pengikut + view/reaction 100 pesan terakhir)
+                    ▼
+            channel_stats: satu dokumen per saluran per hari
+
+Ringkasan ──GET /api/stats/:jid?days=30──▶ API ──▶ grafik + daftar postingan teratas
+```
+
+### Perubahan
+
+**Gateway**
+- `POST /api/messages/send` menambah `messageIds: string[]` di balasan (semua pesan yang terkirim untuk jadwal itu). Field `data` lama tetap ada.
+- Endpoint uji coba `GET /api/newsletters/:jid/stats` dirapikan menjadi versi tetap: hanya query `messages` + metadata, tanpa varian A/B dan tanpa `raw`. Balasan `{ jid, fetchedAt, subscribers, messages: [{ serverId, messageId, timestamp, type, views, reactions }] }`. `count` 1 sampai 100. Pembatasan DEV_ALLOWED_JIDS di luar production tetap.
+
+**API**
+- Saat jadwal terkirim: tulis `channel_posts/{messageId}` = `{ channelJid, scheduleId, mediaType, summary, createdByName, postedAt }`. Koleksi ini tidak ikut dihapus cron 24 jam, jadi postingan lama tetap punya nama di statistik.
+- Cron `0 3 * * *` zona `Asia/Jakarta`: untuk tiap saluran, ambil statistik lalu simpan `channel_stats/{jid}_{YYYY-MM-DD}` = `{ channelJid, date, subscribers, messages[], fetchedAt }`. Gagal ambil = dicatat di log dan dicoba lagi keesokan harinya, tanpa retry beruntun.
+- Daftar saluran dibaca dari env baru `STATS_CHANNEL_JIDS` (koma), karena `NEXT_PUBLIC_CHANNELS` hanya ada di dashboard. Staging: channel Testing saja.
+- Staging memakai koleksi `channel_posts_dev` dan `channel_stats_dev` (sama seperti `schedules_dev`).
+- `GET /api/stats/:jid?days=30` (butuh login): snapshot harian + data `channel_posts` untuk pesan yang muncul.
+
+**Dashboard (Ringkasan)**
+
+```
+┌ Statistik saluran ─────────────── [Testing ▾] [30 hari ▾] ┐
+│ Pengikut 3 (+1 minggu ini)    View 7 hari 124             │
+│ ┌ grafik garis: pengikut per hari ──────────────────────┐ │
+│ └───────────────────────────────────────────────────────┘ │
+│ ┌ grafik batang: view baru per hari ────────────────────┐ │
+│ └───────────────────────────────────────────────────────┘ │
+│ Postingan paling banyak dilihat (30 hari)                 │
+│  1. Polling: Hadir kajian Ahad?   Polling · 21 Des   58 👁 │
+│  2. tes 123                       Teks · 20 Des      41 👁 │
+└────────────────────────────────────────────────────────────┘
+```
+
+- "View baru per hari" = selisih total view hari ini dengan kemarin, untuk pesan yang ada di kedua hari.
+- View `null` dari WhatsApp ditampilkan "belum ada data", tidak dihitung sebagai 0.
+- Postingan yang tidak dikirim lewat dashboard (dari HP admin) tetap terhitung di grafik, dan di daftar diberi label "Dikirim dari aplikasi".
+- Grafik SVG sendiri tanpa dependency baru, warna mengikuti token tema terang dan gelap. Saat data kurang dari 2 hari, kartu menampilkan "Statistik mulai terkumpul. Grafik muncul setelah 2 hari data."
+
+### Dampak
+
+- Lintas service, urutan deploy gateway → api → dashboard. Env baru `STATS_CHANNEL_JIDS` di wa-api-staging (dan production saat ke `main`).
+- Grafik baru berisi setelah cron berjalan beberapa hari. Pesan yang terkirim sebelum P23 tidak punya nama jadwal (tampil sebagai "Dikirim dari aplikasi" atau ringkasan kosong).
+- Beban: satu query ke WhatsApp per saluran per hari. Tidak menyentuh sendGuard.
+- Belum termasuk: statistik per jam, ekspor CSV, dan reaction per emoji di grafik (data reaction disimpan, tampilan menyusul bila dibutuhkan).

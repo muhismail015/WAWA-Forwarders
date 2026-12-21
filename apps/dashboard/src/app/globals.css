@@ -21,6 +21,8 @@
   --accent-hover: #065f46;
   --on-accent: #ffffff;
   --accent-fg: #047857;
+  /* Warna deret grafik statistik (design.md §13). Dicek validator dataviz: L, chroma, kontras ≥ 3:1. */
+  --chart-series: #047857;
 }
 
 .dark {
@@ -37,6 +39,8 @@
   --accent-hover: #6ee7b7;
   --on-accent: #022c22;
   --accent-fg: #34d399;
+  /* #34d399 terlalu terang untuk tanda grafik di permukaan gelap (L 0.77); emerald-500 lolos */
+  --chart-series: #10b981;
 }
 
 @theme inline {
@@ -52,6 +56,7 @@
   --color-accent-hover: var(--accent-hover);
   --color-on-accent: var(--on-accent);
   --color-accent-fg: var(--accent-fg);
+  --color-chart-series: var(--chart-series);
 }
 
 button:hover {

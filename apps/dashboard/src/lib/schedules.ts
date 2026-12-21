@@ -3,8 +3,8 @@ import CHANNELS from "@/utils/constants/channels";
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:6100";
 
-// "audio" = pesan suara (voice note), "link" = lagu dari link YouTube/Spotify
-export type MediaType = "none" | "image" | "video" | "poll" | "audio" | "link";
+// "audio" = pesan suara (voice note)
+export type MediaType = "none" | "image" | "video" | "poll" | "audio";
 
 export interface PollData {
   question: string;
@@ -55,7 +55,6 @@ export const MEDIA_LABEL: Record<MediaType, string> = {
   video: "Video",
   poll: "Polling",
   audio: "Pesan suara",
-  link: "Lagu",
 };
 
 export const channelName = (jid: string) =>

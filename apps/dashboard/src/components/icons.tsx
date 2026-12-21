@@ -174,14 +174,6 @@ export const PollIcon = (p: SVGProps<SVGSVGElement>) => (
   </Icon>
 );
 
-export const AudioIcon = (p: SVGProps<SVGSVGElement>) => (
-  <Icon {...p}>
-    <path d="M9 18V5l11-2v13" />
-    <circle cx="6" cy="18" r="3" />
-    <circle cx="17" cy="16" r="3" />
-  </Icon>
-);
-
 export const MicIcon = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
     <rect x="9" y="3" width="6" height="11" rx="3" />

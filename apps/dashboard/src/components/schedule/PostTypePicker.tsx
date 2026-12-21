@@ -2,7 +2,6 @@
 
 import type { ComponentType, SVGProps } from "react";
 import {
-  AudioIcon,
   CheckIcon,
   ImageIcon,
   MicIcon,
@@ -21,8 +20,7 @@ const TYPES: {
   { type: "image", hint: "Gambar dengan keterangan", Icon: ImageIcon },
   { type: "video", hint: "MP4 dengan keterangan", Icon: VideoIcon },
   { type: "poll", hint: "Pilihan untuk pengikut", Icon: PollIcon },
-  { type: "audio", hint: "Rekaman suara WhatsApp", Icon: MicIcon },
-  { type: "link", hint: "Link YouTube atau Spotify", Icon: AudioIcon },
+  { type: "audio", hint: "Rekaman, kajian, murottal", Icon: MicIcon },
 ];
 
 // Radio asli (tersembunyi) di dalam label: panah kiri/kanan dan Tab sudah ditangani browser.
@@ -38,7 +36,7 @@ export function PostTypePicker({
       <legend className="mb-1.5 block text-sm font-medium text-fg-soft">
         Jenis postingan
       </legend>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
         {TYPES.map(({ type, hint, Icon }) => {
           const selected = value === type;
           return (
