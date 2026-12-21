@@ -27,8 +27,23 @@ CREATE TABLE IF NOT EXISTS wa_messages (
   number TEXT,
   original_text TEXT,
   group_message TEXT,
+  raw_msg TEXT,
   timestamp INTEGER
 );
+
+CREATE TABLE IF NOT EXISTS wa_whitelist (
+    number TEXT PRIMARY KEY,
+    added_at INTEGER
+);
+`);
+
+// Normalisasi data whitelist lama yang tersimpan sebagai JID penuh
+// (628xx@s.whatsapp.net) menjadi nomor saja, sesuai format isWhitelisted().
+db.exec(`
+INSERT OR IGNORE INTO wa_whitelist (number, added_at)
+  SELECT substr(number, 1, instr(number, '@') - 1), added_at
+  FROM wa_whitelist WHERE number LIKE '%@%';
+DELETE FROM wa_whitelist WHERE number LIKE '%@%';
 `);
 
 export default db;

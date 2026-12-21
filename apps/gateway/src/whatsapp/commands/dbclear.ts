@@ -3,9 +3,8 @@ import { isGroupMessage } from "../../utils/checkGroup.js";
 
 export async function dbclear(sock: any, msg: any, text: string) {
   if (!isGroupMessage(msg)) return;
-  if (text !== ".dbclear") return;
-
-  const args = text.split(" ");
+  const args = text.trim().split(/\s+/);
+  if (args[0] !== ".dbclear") return;
 
   // .dbclear
   if (args.length === 1) {
