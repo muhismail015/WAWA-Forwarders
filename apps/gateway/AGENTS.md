@@ -4,7 +4,7 @@ Panduan untuk coding agent (dan manusia) yang bekerja di repo **WAWA-Forwarder**
 
 ## Gambaran proyek
 
-Bot WhatsApp berbasis [Baileys](https://github.com/WhiskeySockets/Baileys) (fork `@itsliaaa/baileys`) yang:
+Bot WhatsApp berbasis [Baileys](https://github.com/WhiskeySockets/Baileys) resmi (`baileys` ^7.2.4) yang:
 
 1. **Meneruskan chat pribadi ke grup admin.** Setiap pesan masuk dari chat pribadi diteruskan ke grup `GROUP_JID` dengan header (nama, nomor, tanggal).
 2. **Membalas balik dari grup.** Admin yang ada di whitelist me-reply pesan terusan di grup dengan `.rep <pesan> &<nama admin>&`, lalu bot mengirim balasan itu ke pengirim asli.
@@ -25,17 +25,17 @@ Bahasa UI/log/komentar di kode: **Bahasa Indonesia**. Pertahankan gaya ini.
 ## Perintah
 
 ```bash
-npm run dev        # development: tsx + --watch, membaca .env.local
-npm run build      # bundle ke dist/ dengan bun (packages external)
-npm run build-tsc  # alternatif build pakai tsc
-npm run preview    # jalankan dist/ dengan .env.local
-npm start          # produksi: jalankan dist/ dengan .env.prod
-npm run migrate    # jalankan dist/database/migrate.js (hanya ada kalau build pakai tsc)
+bun run dev        # development: tsx + --watch, membaca .env.local (runtime Node)
+bun run build      # bundle ke dist/ dengan bun (packages external)
+bun run build-tsc  # alternatif build pakai tsc
+bun run preview    # jalankan dist/ dengan .env.local
+bun run start      # jalankan dist/ (env dari environment, mis. Dokploy)
+bun run migrate    # jalankan dist/database/migrate.js (hanya ada kalau build pakai tsc)
+bun run typecheck  # tsc --noEmit
+bun run test       # node --test src/**/*.test.ts
 ```
 
-Tidak ada test suite maupun linter. Untuk memvalidasi perubahan, jalankan `npx tsc --noEmit`.
-
-Lockfile `package-lock.json` dan `bun.lock` keduanya ada. Kalau menambah dependency, perbarui keduanya atau tanyakan dulu ke user mana yang dipakai.
+Bagian dari monorepo Bun: hanya ada satu `bun.lock` di root. Menambah dependency → `bun install` di root.
 
 ## Environment variable
 
@@ -49,8 +49,12 @@ Dibaca di [src/config/index.ts](src/config/index.ts) lewat `dotenv` dan juga `--
 | `PORT` | Port Express API |
 | `SUPER_ADMIN_NUM` | Nomor super admin (format `628xx`, pisahkan dengan koma). Selalu lolos whitelist, tidak disimpan di DB, tidak bisa dihapus lewat `.wldel` |
 | `WHITELISTED_NUM` | Hanya dipakai oleh kode migrasi yang sedang dikomentari |
+| `APP_ENV` / `DEV_ALLOWED_JIDS` | Selain `production`, kirim hanya ke JID di allowlist ([src/whatsapp/sendGuard.ts](src/whatsapp/sendGuard.ts)) |
+| `DATA_DIR` | Folder `session.db` (default `data`, Docker `/data`) |
+| `GOOGLE_SA_CREDENTIALS_B64` | JSON service account Google Sheets, base64 |
+| `FIREBASE_WEB_*` | Config Firebase web (Firestore) |
 
-File `.env.local` dan `.env.prod` di-gitignore. Jangan pernah commit isinya.
+Daftar lengkap ada di [.env.example](.env.example). File `.env*` di-gitignore. Jangan pernah commit isinya.
 
 ## Struktur
 
@@ -60,8 +64,8 @@ src/
   auth.ts                 # auth state Baileys disimpan di SQLite (wa_creds, wa_keys)
   config/
     index.ts              # CONFIG dari env
-    firebase.ts           # init Firestore
-    saung-kampung-sawah-gsheet.json  # kredensial service account Google (sensitif)
+    env.ts                # decodeBase64Json, requireEnv (error hanya menyebut nama env)
+    firebase.ts           # init Firestore dari FIREBASE_WEB_*
     r2.ts                 # kosong (placeholder)
   database/
     sqlite.ts             # buka data/session.db + CREATE TABLE IF NOT EXISTS
@@ -124,8 +128,8 @@ data/session.db           # SQLite runtime (gitignored)
 
 ## Hal yang perlu diwaspadai
 
-- **Kredensial.** `src/config/saung-kampung-sawah-gsheet.json` (berisi private key service account) **sudah ter-commit** di git, dan config Firebase di-hardcode di `firebase.ts`. Jangan menambah secret baru ke repo. Taruh di `.env*`.
-- **Path GSheet bergantung pada `process.cwd()`.** `gsheetService.ts` membaca `src/config/...json`, jadi build `dist/` tetap butuh folder `src/config` dan harus dijalankan dari root repo.
+- **Kredensial hanya lewat env.** Service account Google dibaca dari `GOOGLE_SA_CREDENTIALS_B64` (kosong = eduwisata non-aktif), config Firebase dari `FIREBASE_WEB_*`. Jangan menambah file secret ke repo. Lihat [../../docs/SECURITY-ROTATION.md](../../docs/SECURITY-ROTATION.md).
+- **Penjaga kirim.** Di luar `APP_ENV=production`, kiriman ke JID di luar `DEV_ALLOWED_JIDS` ditolak dengan `BlockedJidError`. Jangan dilonggarkan. Tambahkan JID dev ke env.
 - **Versi WA Web.** [src/whatsapp/client.ts](src/whatsapp/client.ts) mengambil versi terbaru lewat `fetchLatestWaWebVersion()`. Jangan dihapus: versi bawaan Baileys cepat usang dan server menolaknya dengan error `405 Connection Failure` sebelum QR muncul.
 - **Socket vs API server.** Express hanya `listen` sekali. Setiap reconnect cukup mengganti socket aktif lewat `startApiServer(sock)`, lalu controller mengambilnya via `getSock()`. Jangan menyimpan referensi `sock` lama di router/controller.
 - **Format whitelist = nomor saja** (`62812345678`, tanpa `@s.whatsapp.net`), dicocokkan dengan `msg.key.participantAlt`. Mention berupa LID di-resolve via `sock.signalRepository.lidMapping.getPNForLID`. Data lama berformat JID dinormalisasi otomatis di `sqlite.ts`.
@@ -135,5 +139,5 @@ data/session.db           # SQLite runtime (gitignored)
 
 ## Git
 
-- Branch kerja: `dev`. Branch produksi / target PR: `prod`.
+- Branch kerja: `dev` (staging). Branch produksi / target PR: `main`.
 - Jangan commit `data/`, `dist/`, `node_modules/`, atau `.env*`.
