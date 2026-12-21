@@ -15,16 +15,50 @@ export function pollDraftError(poll: PollData): string | null {
   return null;
 }
 
+// Jenis "Lagu" (design.md §12 / P22). Sama dengan daftar di API dan gateway.
+const SONG_HOSTS = new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "music.youtube.com",
+  "youtu.be",
+  "open.spotify.com",
+  "spotify.link",
+]);
+
+export function songDraftError(url: string, intro: string): string | null {
+  if (!url.trim()) return "Tempel link lagu dulu.";
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return "Link lagu tidak valid.";
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || !SONG_HOSTS.has(parsed.hostname)) {
+    return "Link harus dari YouTube, YouTube Music, atau Spotify (diawali https://).";
+  }
+  if (/https?:\/\/|www\./i.test(intro)) {
+    return "Teks pengantar jangan berisi link lain, karena pratinjau diambil dari link pertama.";
+  }
+  return null;
+}
+
 const NO_TEXT: Partial<Record<MediaType, string>> = {
   image: "Foto tanpa keterangan",
   video: "Video tanpa keterangan",
-  audio: "Audio tanpa teks pengantar",
+  audio: "Pesan suara tanpa teks pengantar",
 };
 
 // Satu baris ringkasan isi postingan untuk daftar dan ringkasan
-export function postSummary(item: { mediaType: MediaType; text: string; poll?: PollData | null }): string {
+export function postSummary(item: {
+  mediaType: MediaType;
+  text: string;
+  poll?: PollData | null;
+  mediaUrl?: string | null;
+}): string {
   if (item.mediaType === "poll" && item.poll) return `Polling: ${item.poll.question}`;
   if (item.text.trim()) return item.text;
+  if (item.mediaType === "link" && item.mediaUrl) return `Lagu: ${item.mediaUrl}`;
   return NO_TEXT[item.mediaType] ?? "(tanpa isi)";
 }
 

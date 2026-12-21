@@ -603,6 +603,14 @@ Perubahan lintas service:
 - Grafik digambar dengan SVG sendiri (tanpa dependency baru), mengikuti token warna dan mode gelap.
 - Bergantung pada hasil uji coba: bentuk data mentah, dan apakah pesan channel bisa dicocokkan ke jadwal (ID pengirim vs `server_id`).
 
+Hasil uji coba di staging (2026-12-22, channel Testing, 10 pesan terakhir):
+- `message_updates` bawaan Baileys (dengan atau tanpa `since`): tidak dijawab WhatsApp dalam 20 detik.
+- Query `messages` (`type=jid`, dikirim ke `s.whatsapp.net`): berhasil dalam 185 ms. Tiap pesan berisi `server_id`, `id` pesan, waktu, jenis (`text`/`media`/`poll`), jumlah view, dan reaction.
+- `id` pesan sama dengan `msgId` yang dicatat gateway saat kirim (contoh polling `3EB00550627CE22D44C2D4`), jadi statistik bisa dicocokkan ke jadwal bila `msgId` disimpan di dokumen jadwal.
+- View `null` untuk sebagian pesan (termasuk pesan dari HP admin dan audio yang tidak tampil); diperlakukan sebagai "belum ada data", bukan 0.
+- Jumlah pengikut: `newsletterSubscribers` gagal (bentuk balasan berubah), tetapi `newsletterMetadata` mengembalikan `thread_metadata.subscribers_count`.
+- Kesimpulan: C bisa dikerjakan memakai query `messages` + metadata. Usulan rinci menyusul.
+
 ### D. Antrean kirim kosong (Ringkasan)
 
 Disetujui opsi 1: ilustrasi dua gelembung logo versi "belum terisi" (gelembung belakang garis putus-putus, gelembung depan hijau muda dengan tiga titik), judul "Antrean sedang kosong", satu kalimat, tombol "Buat jadwal", lalu satu baris kecil "Terakhir terkirim “…” · waktu · pembuat" bila ada jadwal terkirim. Ilustrasi diam (tanpa animasi) dan `aria-hidden`.
@@ -666,3 +674,67 @@ Pesan error API (sekarang masih "HTTP 500" mentah) diseragamkan lewat `src/lib/h
 | timeout / jaringan | Tidak ada koneksi ke server. Periksa internet Anda. |
 
 Di luar jangkauan: error yang terjadi di Cloudflare sebelum sampai ke worker (mis. 1101, 522) memakai halaman Cloudflare sendiri; halaman kustomnya butuh paket Cloudflare berbayar. Halaman `unauthorized`/`forbidden` bawaan Next masih eksperimental, jadi 401/403 tetap ditangani lewat pengalihan ke login dan pesan di atas.
+
+## 12. Usulan P22: Jenis "Lagu" lewat link YouTube/Spotify, audio jadi "Pesan suara" (2026-12-22)
+
+Status: A dan B1 disetujui dan diterapkan (2026-12-22), menunggu uji di channel Testing setelah deploy. B2 belum dikerjakan. Catatan penerapan:
+- Upload API menolak audio selain `audio/ogg`/`audio/opus` dengan pesan "Untuk sementara pesan suara hanya menerima rekaman suara WhatsApp (.ogg)". Gateway juga menolak (jadwal gagal dengan alasan jelas) kalau berkas yang diunduh bukan ogg/opus, untuk jadwal audio lama.
+- Daftar host lagu ada di tiga tempat (dashboard `lib/postContent.ts`, API `lib/postContent.ts`, gateway `buildPayloads.ts`), masing-masing ada test.
+
+### Masalah
+
+1. Jadwal audio (`.ogg` hasil rekaman WhatsApp, 5 KB) berstatus Terkirim dan log gateway mencatat `audioMessage` + "Ack server diterima", tetapi pesannya tidak muncul di channel Testing. WhatsApp menerima pesan, lalu aplikasi tidak menampilkannya.
+2. Fitur "Musik" di aplikasi WhatsApp (pilih lagu dari katalog, tampil dengan sampul dan piringan) tidak bisa ditiru.
+
+### Penyebab
+
+1. Gateway mengirim audio sebagai berkas audio biasa (`ptt: false`). Dugaan: channel hanya menampilkan pesan suara (`ptt: true`, ogg/opus). **Belum terbukti**, langkah B1 di bawah adalah uji cobanya.
+2. Katalog musik adalah fitur berlisensi di dalam aplikasi. Proto Baileys 7.2.4 tidak punya field musik dari katalog (dicek di `node_modules/baileys/WAProto/index.d.ts`), dan pencarian lagunya tidak terbuka untuk klien lain.
+
+### A. Jenis "Lagu" (link YouTube/Spotify dengan pratinjau)
+
+```
+Jenis postingan
+[Teks] [Foto] [Video] [Polling] [Pesan suara] [Lagu]
+
+Link lagu
+[ https://open.spotify.com/track/...                  ]
+YouTube, YouTube Music, atau Spotify.
+
+Teks pengantar (opsional)
+[ Lagu pagi ini ...                                  ]
+```
+
+- Data: `mediaType: "link"`, `mediaUrl` = link lagu, `text` = pengantar. Tidak ada unggah R2 dan `mediaKey` kosong, jadi pembersihan media tidak tersentuh.
+- Host yang diterima (dashboard + API): `youtube.com`, `www.youtube.com`, `m.youtube.com`, `music.youtube.com`, `youtu.be`, `open.spotify.com`, `spotify.link`, wajib `https`. Daftar tertutup supaya gateway tidak mengambil pratinjau dari alamat sembarang.
+- Teks pengantar tidak boleh berisi link lain, karena WhatsApp membuat pratinjau dari link pertama di pesan.
+- Gateway (`buildPayloads.ts`): satu pesan teks `pengantar + "\n\n" + link`. Baileys membuat pratinjau otomatis lewat `link-preview-js` (sudah terpasang):
+
+```ts
+if (input.mediaType === "link" && input.linkUrl) {
+  const intro = text.trim();
+  return [{ text: intro ? `${intro}\n\n${input.linkUrl}` : input.linkUrl }];
+}
+```
+
+- API (`postContent.ts`): `validateScheduleContent` menolak `link` tanpa URL, host di luar daftar, atau pengantar yang berisi `http`. Ada test.
+- Risiko: YouTube kadang memblokir pengambilan pratinjau dari IP server. Jika gagal, pesan tetap terkirim sebagai teks dengan link yang bisa diklik, hanya tanpa kartu pratinjau. Sampul di pratinjau butuh pustaka gambar (`sharp`/`jimp`) di image gateway; kalau tidak ada, pratinjau tampil tanpa gambar. Dicek saat uji coba.
+
+### B. "Audio" jadi "Pesan suara"
+
+- B1 (uji coba dulu, perubahan satu baris di `buildPayloads.ts`): kirim sebagai pesan suara.
+
+```ts
+const audio = { audio: input.media.buffer, mimetype: "audio/ogg; codecs=opus", ptt: true };
+```
+
+  Selama B1, unggahan dibatasi `.ogg`/`.opus` (format rekaman WhatsApp). Dashboard menolak mp3/m4a dengan pesan "Untuk sementara hanya rekaman suara WhatsApp (.ogg)".
+- B2 (hanya jika B1 terbukti tampil di channel): terima mp3/m4a dengan mengubahnya ke ogg/opus di gateway memakai `ffmpeg`. Image gateway bertambah paket `ffmpeg` (sekitar 80 MB). Tanpa konversi, mp3 yang dikirim sebagai pesan suara tidak bisa diputar.
+- Label: kartu "Audio" jadi "Pesan suara" (petunjuk "Rekaman suara, kajian"), ikon mikrofon. Nilai `mediaType` tetap `audio`, jadi jadwal lama tidak perlu dimigrasi.
+- Bila B1 gagal (tetap tidak tampil), jenis "Pesan suara" disembunyikan dari pilihan dan hanya "Lagu" yang tersisa.
+
+### Dampak
+
+- Pilihan jenis jadi 6 kartu: grid `grid-cols-2 sm:grid-cols-3` (2 baris × 3 di desktop).
+- Lintas service: gateway (payload), api (validasi + skema `mediaType`), dashboard (kartu, field link, ringkasan "Lagu: …"). Urutan deploy tetap gateway → api → dashboard.
+- Tidak menyentuh sendGuard.

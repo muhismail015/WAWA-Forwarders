@@ -182,6 +182,13 @@ export const AudioIcon = (p: SVGProps<SVGSVGElement>) => (
   </Icon>
 );
 
+export const MicIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+  </Icon>
+);
+
 export const CheckIcon = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
     <path d="m5 12.5 4.5 4.5L19 7.5" />
