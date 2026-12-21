@@ -1,0 +1,20 @@
+{
+  "name": "wawa-forwarders",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:gateway": "bun --filter @wawa/gateway dev",
+    "dev:api": "bun --filter @wawa/api dev",
+    "dev:dashboard": "bun --filter @wawa/dashboard dev",
+    "typecheck": "bun --filter '*' typecheck",
+    "test": "bun --filter '*' test"
+  },
+  "trustedDependencies": [
+    "better-sqlite3",
+    "sharp",
+    "unrs-resolver"
+  ]
+}
