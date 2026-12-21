@@ -1,7 +1,12 @@
 "use client";
 
 import { useAuth } from "@/context/AuthContext";
-import { API_BASE_URL, type ScheduleItem } from "@/lib/schedules";
+import {
+  API_BASE_URL,
+  FETCH_TIMEOUT_MS,
+  describeFetchError,
+  type ScheduleItem,
+} from "@/lib/schedules";
 import { EventSourcePolyfill } from "event-source-polyfill";
 import { useCallback, useEffect, useState } from "react";
 
@@ -11,13 +16,16 @@ export function useSchedules() {
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!user) return;
+    setRefreshing(true);
     try {
       const token = await user.getIdToken();
       const res = await fetch(`${API_BASE_URL}/api/schedule`, {
         headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
@@ -29,9 +37,10 @@ export function useSchedules() {
       setError(null);
     } catch (err) {
       console.error("Gagal mengambil jadwal:", err);
-      setError(err instanceof Error ? err.message : "Terjadi kesalahan");
+      setError(describeFetchError(err));
     } finally {
       setLoaded(true);
+      setRefreshing(false);
     }
   }, [user]);
 
@@ -99,5 +108,5 @@ export function useSchedules() {
     };
   }, [user, refresh]);
 
-  return { schedules, loaded, error, refresh };
+  return { schedules, loaded, error, refreshing, refresh };
 }

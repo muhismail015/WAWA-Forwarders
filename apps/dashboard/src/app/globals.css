@@ -1,5 +1,144 @@
 @import "tailwindcss";
 
+/* Mode gelap: kelas .dark di <html>, dipasang skrip <head> (src/lib/theme.ts). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Token warna semantik. Nilai: apps/dashboard/design.md §7.B (kontras teks ≥ 4.5:1). */
+:root {
+  color-scheme: light;
+  --page: #f8fafc;
+  --surface: #ffffff;
+  --surface-muted: #f1f5f9;
+  --fg: #0f172a;
+  --fg-soft: #334155;
+  --muted: #5b6676;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --accent: #047857;
+  --accent-hover: #065f46;
+  --on-accent: #ffffff;
+  --accent-fg: #047857;
+}
+
+.dark {
+  color-scheme: dark;
+  --page: #0b1120;
+  --surface: #111827;
+  --surface-muted: #1e293b;
+  --fg: #f1f5f9;
+  --fg-soft: #cbd5e1;
+  --muted: #94a3b8;
+  --line: #1e293b;
+  --line-strong: #334155;
+  --accent: #34d399;
+  --accent-hover: #6ee7b7;
+  --on-accent: #022c22;
+  --accent-fg: #34d399;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-fg: var(--fg);
+  --color-fg-soft: var(--fg-soft);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-accent-fg: var(--accent-fg);
+}
+
 button:hover {
   cursor: pointer;
+}
+
+/* Sidebar desktop yang bisa diciutkan (html[data-sidebar="collapsed"], lihat dashboard/layout.tsx). */
+@media (min-width: 48rem) {
+  .sidebar {
+    transition: width 200ms ease-out;
+  }
+  .sidebar-label {
+    transition: opacity 150ms ease-out;
+  }
+  html[data-sidebar="collapsed"] .sidebar {
+    width: 4.5rem;
+  }
+  html[data-sidebar="collapsed"] .sidebar-label {
+    opacity: 0;
+    width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  html[data-sidebar="collapsed"] .sidebar-expanded-only {
+    display: none;
+  }
+  html:not([data-sidebar="collapsed"]) .sidebar-collapsed-only {
+    display: none;
+  }
+  /* Ikon tepat di tengah kolom 72 px (sejajar logo dan titik status). */
+  html[data-sidebar="collapsed"] .sidebar-link {
+    justify-content: center;
+    column-gap: 0;
+    padding-inline: 0;
+  }
+  /* Tooltip keluar dari lebar sidebar tanpa dipotong nav yang bisa di-scroll:
+     position fixed + transform di .sidebar membuat .sidebar jadi acuan posisinya,
+     jadi left 100% = tepi kanan sidebar, dan top mengikuti posisi barisnya. */
+  html[data-sidebar="collapsed"] .sidebar {
+    transform: translateX(0);
+  }
+  html[data-sidebar="collapsed"] .sidebar-tip {
+    position: fixed;
+    left: calc(100% + 0.5rem);
+    top: auto;
+    margin-left: 0;
+    translate: none;
+  }
+  html[data-sidebar="collapsed"] .sidebar-link:hover .sidebar-tip,
+  html[data-sidebar="collapsed"] .sidebar-link:focus-visible .sidebar-tip {
+    display: block;
+  }
+}
+
+@media (width < 48rem) {
+  .sidebar-collapsed-only {
+    display: none;
+  }
+}
+
+/* Gelembung melayang di hero login (src/components/HeroBubbles.tsx). Hanya transform. */
+@keyframes hero-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(var(--dx), var(--dy), 0);
+  }
+}
+.hero-bubble {
+  animation: hero-drift 24s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.hero-bubbles[data-paused] .hero-bubble {
+  animation-play-state: paused;
+}
+
+/* Sidebar diciutkan: klik di area kosong sidebar membukanya (dashboard/layout.tsx). */
+@media (min-width: 48rem) {
+  html[data-sidebar="collapsed"] .sidebar {
+    cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .sidebar-label {
+    transition: none;
+  }
+  .hero-bubble {
+    animation: none;
+  }
 }

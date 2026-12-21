@@ -52,40 +52,40 @@ export default function AccountPage() {
             />
           ) : (
             <div
-              className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-lg font-semibold text-white"
+              className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent text-lg font-semibold text-on-accent"
               aria-hidden="true"
             >
               {user.email?.charAt(0).toUpperCase()}
             </div>
           )}
           <div className="min-w-0">
-            <p className="truncate text-base font-semibold text-slate-900">
+            <p className="truncate text-base font-semibold text-fg">
               {displayName}
             </p>
-            <p className="truncate text-sm text-slate-500">{user.email}</p>
+            <p className="truncate text-sm text-muted">{user.email}</p>
           </div>
         </div>
 
-        <dl className="mt-6 divide-y divide-slate-100 border-t border-slate-100">
+        <dl className="mt-6 divide-y divide-line border-t border-line">
           {rows.map((row) => (
             <div
               key={row.label}
               className="flex flex-col gap-1 py-3 sm:flex-row sm:gap-6"
             >
-              <dt className="text-sm text-slate-500 sm:w-32 sm:shrink-0">
+              <dt className="text-sm text-muted sm:w-32 sm:shrink-0">
                 {row.label}
               </dt>
-              <dd className="min-w-0 break-all text-sm text-slate-900">
+              <dd className="min-w-0 break-all text-sm text-fg">
                 {row.value}
               </dd>
             </div>
           ))}
           <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:gap-6">
-            <dt className="text-sm text-slate-500 sm:w-32 sm:shrink-0">
+            <dt className="text-sm text-muted sm:w-32 sm:shrink-0">
               ID pengguna
             </dt>
             <dd className="flex min-w-0 items-center gap-2">
-              <code className="min-w-0 truncate rounded bg-slate-100 px-2 py-1 font-mono text-xs text-slate-700">
+              <code className="min-w-0 truncate rounded bg-surface-muted px-2 py-1 font-mono text-xs text-fg-soft">
                 {user.uid}
               </code>
               <button
@@ -93,7 +93,7 @@ export default function AccountPage() {
                 onClick={copyUid}
                 aria-label="Salin ID pengguna"
                 title="Salin"
-                className="shrink-0 rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                className="shrink-0 rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-fg"
               >
                 <CopyIcon className="h-4 w-4" />
               </button>
@@ -106,7 +106,7 @@ export default function AccountPage() {
         <button
           type="button"
           onClick={logout}
-          className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50"
+          className="inline-flex items-center gap-2 rounded-lg border border-rose-200 dark:border-rose-800 px-4 py-2 text-sm font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40"
         >
           <LogoutIcon className="h-4 w-4" />
           Keluar dari akun

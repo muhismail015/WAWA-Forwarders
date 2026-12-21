@@ -20,7 +20,10 @@ export interface ScheduleItem {
   mediaKey?: string;
   scheduledAt: number;
   status: ScheduleStatus;
+  uid?: string;
   createdBy?: string;
+  createdByName?: string | null;
+  createdByPhoto?: string | null;
   errorMessage?: string;
   retryCount?: number;
   processedBy?: string;
@@ -31,11 +34,11 @@ export const STATUS_LABEL: Record<
   ScheduleStatus,
   { text: string; className: string }
 > = {
-  pending: { text: "Menunggu", className: "bg-amber-50 text-amber-800 ring-amber-200" },
-  processing: { text: "Mengirim", className: "bg-blue-50 text-blue-800 ring-blue-200" },
-  posted: { text: "Terkirim", className: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
-  failed: { text: "Gagal", className: "bg-rose-50 text-rose-800 ring-rose-200" },
-  cancelled: { text: "Dibatalkan", className: "bg-slate-100 text-slate-600 ring-slate-200" },
+  pending: { text: "Menunggu", className: "bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 ring-amber-200 dark:ring-amber-800" },
+  processing: { text: "Mengirim", className: "bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 ring-blue-200 dark:ring-blue-800" },
+  posted: { text: "Terkirim", className: "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 ring-emerald-200 dark:ring-emerald-800" },
+  failed: { text: "Gagal", className: "bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 ring-rose-200 dark:ring-rose-800" },
+  cancelled: { text: "Dibatalkan", className: "bg-surface-muted text-fg-soft ring-line" },
 };
 
 export const MEDIA_LABEL: Record<MediaType, string> = {
@@ -89,3 +92,13 @@ export const describeRelative =(target: number, now: number) => {
   if (hours < 24) return `${hours} jam ${diffMin % 60} menit lagi`;
   return `${Math.floor(hours / 24)} hari lagi`;
 };
+
+// Batas tunggu request data ke API. Tanpa ini, API yang menggantung membuat skeleton tampil selamanya.
+export const FETCH_TIMEOUT_MS = 20000;
+
+export function describeFetchError(err: unknown): string {
+  if (err instanceof DOMException && err.name === "TimeoutError") {
+    return "Server tidak merespons dalam 20 detik";
+  }
+  return err instanceof Error ? err.message : "Terjadi kesalahan";
+}

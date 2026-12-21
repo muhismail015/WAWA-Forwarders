@@ -4,6 +4,8 @@ import { useAuth } from "@/context/AuthContext";
 import {
   CalendarIcon,
   ChevronDownIcon,
+  ChevronsLeftIcon,
+  ChevronsRightIcon,
   CloseIcon,
   HomeIcon,
   LogoutIcon,
@@ -11,11 +13,41 @@ import {
   ShieldIcon,
   UserIcon,
 } from "@/components/icons";
+import { LogoLockup, LogoMark } from "@/components/logo";
+import { ThemeMenu } from "@/components/ThemeMenu";
+import { Credits, UserAvatar } from "@/components/ui";
 import { API_BASE_URL } from "@/lib/schedules";
-import Image from "next/image";
+import { SIDEBAR_KEY, type SidebarPref } from "@/lib/theme";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, useRef, type ComponentType, type SVGProps } from "react";
+import {
+  useEffect,
+  useState,
+  useRef,
+  useSyncExternalStore,
+  type ComponentType,
+  type SVGProps,
+} from "react";
+
+// Status ciut sidebar desktop disimpan di <html data-sidebar>, dipasang BOOT_SCRIPT
+// sebelum render. Lebar diatur CSS (globals.css), React hanya membaca untuk aria.
+function subscribeSidebar(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributeFilter: ["data-sidebar"] });
+  return () => observer.disconnect();
+}
+const readSidebarCollapsed = () =>
+  document.documentElement.dataset.sidebar === "collapsed";
+
+function setSidebarPref(pref: SidebarPref) {
+  if (pref === "collapsed") document.documentElement.dataset.sidebar = "collapsed";
+  else delete document.documentElement.dataset.sidebar;
+  try {
+    localStorage.setItem(SIDEBAR_KEY, pref);
+  } catch {
+    // localStorage diblokir: berlaku sampai halaman ditutup.
+  }
+}
 
 type ApiInfo = {
   version: string;
@@ -51,31 +83,39 @@ const NAVIGATION: { group: string; items: NavItem[] }[] = [
   },
 ];
 
-function Avatar({
-  photoURL,
-  email,
-  size,
-}: {
-  photoURL: string | null;
-  email: string | null;
-  size: number;
-}) {
-  return photoURL ? (
-    <Image
-      width={size}
-      height={size}
-      src={photoURL}
-      alt=""
-      className="shrink-0 rounded-full object-cover"
-      style={{ width: size, height: size }}
-    />
-  ) : (
-    <div
-      className="flex shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-semibold text-white"
-      style={{ width: size, height: size }}
-      aria-hidden="true"
-    >
-      {email?.charAt(0).toUpperCase()}
+// Kerangka dashboard selama sesi login diperiksa: sidebar, header, judul, dan dua kartu.
+function DashboardSkeleton() {
+  const bar = "animate-pulse rounded-md motion-reduce:animate-none";
+  return (
+    <div role="status" className="flex min-h-screen bg-page">
+      <span className="sr-only">Memuat dashboard...</span>
+      <div
+        aria-hidden="true"
+        className="sidebar hidden h-screen w-64 shrink-0 flex-col gap-6 overflow-hidden bg-slate-900 px-5 py-5 md:sticky md:top-0 md:flex"
+      >
+        <LogoMark variant="tile" size={32} decorative />
+        <div className="space-y-3">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className={`${bar} h-5 bg-white/10`} />
+          ))}
+        </div>
+      </div>
+      <div aria-hidden="true" className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-16 items-center justify-between border-b border-line bg-surface px-4 sm:px-6">
+          <div className={`${bar} h-6 w-32 bg-surface-muted md:invisible`} />
+          <div className={`${bar} h-8 w-8 rounded-full bg-surface-muted`} />
+        </div>
+        <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          <div className="space-y-2">
+            <div className={`${bar} h-7 w-48 bg-surface-muted`} />
+            <div className={`${bar} h-4 w-72 max-w-full bg-surface-muted`} />
+          </div>
+          <div className="grid gap-6 lg:grid-cols-3">
+            <div className="h-64 rounded-xl border border-line bg-surface lg:col-span-2" />
+            <div className="h-64 rounded-xl border border-line bg-surface" />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -93,6 +133,11 @@ export default function DashboardLayout({
   const [apiInfo, setApiInfo] = useState<ApiInfo | null>(null);
   const [isApiOnline, setIsApiOnline] = useState<boolean | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const isCollapsed = useSyncExternalStore(
+    subscribeSidebar,
+    readSidebarCollapsed,
+    () => false,
+  );
 
   // Status & versi API, dicek ulang tiap menit
   useEffect(() => {
@@ -152,21 +197,21 @@ export default function DashboardLayout({
   }, [user, loading, router]);
 
   if (loading || !user) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-white">
-        <p className="text-sm text-slate-500" role="status">
-          Memuat dashboard...
-        </p>
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
+  const serverStatus =
+    isApiOnline === null
+      ? "Memeriksa server..."
+      : isApiOnline
+        ? "Server terhubung"
+        : "Server tidak terhubung";
   const displayName = user.displayName || user.email?.split("@")[0] || "Pengguna";
   const isTestData =
     apiInfo?.scheduleCollection && apiInfo.scheduleCollection !== "schedules";
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
+    <div className="flex min-h-screen bg-page">
       {/* Backdrop drawer (mobile) */}
       <div
         onClick={() => setIsSidebarOpen(false)}
@@ -178,18 +223,25 @@ export default function DashboardLayout({
 
       {/* SIDEBAR */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex h-screen w-64 shrink-0 flex-col bg-slate-900 text-slate-300 transition-transform duration-200 ease-out md:sticky md:top-0 md:translate-x-0 ${
+        className={`sidebar fixed inset-y-0 left-0 z-50 flex h-screen w-64 shrink-0 flex-col bg-slate-900 text-slate-300 transition-transform duration-200 ease-out md:sticky md:top-0 md:translate-x-0 ${
           isSidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
         aria-label="Navigasi utama"
+        // Saat diciutkan (desktop), klik di area kosong sidebar langsung membukanya.
+        // Link dan tombol tetap menjalankan aksinya sendiri; versi keyboard = tombol "Buka sidebar".
+        onClick={(e) => {
+          if (!isCollapsed || !window.matchMedia("(min-width: 48rem)").matches) return;
+          if ((e.target as HTMLElement).closest("a, button, [tabindex]")) return;
+          setSidebarPref("expanded");
+        }}
       >
-        <div className="flex h-16 shrink-0 items-center justify-between px-5">
-          <Link href="/dashboard" className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500 text-sm font-bold text-white">
-              W
+        <div className="flex h-16 shrink-0 items-center justify-between overflow-hidden px-5">
+          <Link href="/dashboard" className="min-w-0" aria-label="WAWA Scheduler, ke Ringkasan">
+            <span className="sidebar-expanded-only">
+              <LogoLockup layout="landscape" variant="tile" tone="onDark" />
             </span>
-            <span className="text-base font-semibold text-white">
-              WAWA Scheduler
+            <span className="sidebar-collapsed-only">
+              <LogoMark variant="tile" size={32} />
             </span>
           </Link>
           <button
@@ -202,7 +254,7 @@ export default function DashboardLayout({
           </button>
         </div>
 
-        <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
+        <nav className="sidebar-nav flex-1 space-y-6 overflow-y-auto px-3 py-4">
           {NAVIGATION.map((section) => {
             const items = section.items.filter(
               (item) => !item.adminOnly || isSuperAdmin,
@@ -210,7 +262,7 @@ export default function DashboardLayout({
             if (items.length === 0) return null;
             return (
               <div key={section.group}>
-                <p className="px-3 pb-2 text-xs font-medium text-slate-500">
+                <p className="sidebar-label px-3 pb-2 text-xs font-medium text-slate-400">
                   {section.group}
                 </p>
                 <ul className="space-y-0.5">
@@ -223,16 +275,23 @@ export default function DashboardLayout({
                           href={item.href}
                           onClick={() => setIsSidebarOpen(false)}
                           aria-current={isActive ? "page" : undefined}
-                          className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                          aria-label={isCollapsed ? item.name : undefined}
+                          className={`sidebar-link relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
                             isActive
                               ? "bg-white/10 text-white"
                               : "text-slate-400 hover:bg-white/5 hover:text-white"
                           }`}
                         >
                           <NavIcon
-                            className={`h-5 w-5 ${isActive ? "text-emerald-400" : ""}`}
+                            className={`h-5 w-5 shrink-0 ${isActive ? "text-emerald-400" : ""}`}
                           />
-                          {item.name}
+                          <span className="sidebar-label">{item.name}</span>
+                          <span
+                            className="sidebar-tip pointer-events-none absolute left-full top-1/2 z-10 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-md bg-slate-800 px-2 py-1 text-xs text-white shadow-lg ring-1 ring-white/10"
+                            aria-hidden="true"
+                          >
+                            {item.name}
+                          </span>
                         </Link>
                       </li>
                     );
@@ -243,11 +302,37 @@ export default function DashboardLayout({
           })}
         </nav>
 
+        {/* Tombol ciutkan (desktop saja) */}
+        <div className="hidden shrink-0 px-3 pb-2 md:block">
+          <button
+            type="button"
+            onClick={() => setSidebarPref(isCollapsed ? "expanded" : "collapsed")}
+            className="sidebar-link relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-400 transition hover:bg-white/5 hover:text-white focus-visible:outline-2 focus-visible:outline-emerald-400"
+          >
+            {isCollapsed ? (
+              <ChevronsRightIcon className="h-5 w-5 shrink-0" />
+            ) : (
+              <ChevronsLeftIcon className="h-5 w-5 shrink-0" />
+            )}
+            {/* Nama tombol = teks ini (tetap terbaca pembaca layar walau disembunyikan saat ciut) */}
+            <span className="sidebar-label">
+              {isCollapsed ? "Buka sidebar" : "Ciutkan sidebar"}
+            </span>
+            <span className="sidebar-tip pointer-events-none absolute left-full top-1/2 z-10 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-md bg-slate-800 px-2 py-1 text-xs text-white shadow-lg ring-1 ring-white/10" aria-hidden="true">
+              Buka sidebar
+            </span>
+          </button>
+        </div>
+
         {/* Status sistem */}
-        <div className="shrink-0 border-t border-white/10 px-5 py-4 text-xs">
-          <div className="flex items-center gap-2">
+        <div className="sidebar-status shrink-0 border-t border-white/10 px-5 py-4 text-xs">
+          {/* Saat diciutkan, bisa difokus dengan Tab supaya status terbaca lewat tooltip */}
+          <div
+            className="sidebar-link relative flex cursor-default items-center gap-2 rounded focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-400"
+            tabIndex={isCollapsed ? 0 : undefined}
+          >
             <span
-              className={`h-2 w-2 rounded-full ${
+              className={`h-2 w-2 shrink-0 rounded-full ${
                 isApiOnline === null
                   ? "bg-slate-500"
                   : isApiOnline
@@ -256,16 +341,13 @@ export default function DashboardLayout({
               }`}
               aria-hidden="true"
             />
-            <span className="text-slate-300">
-              {isApiOnline === null
-                ? "Memeriksa server..."
-                : isApiOnline
-                  ? "Server terhubung"
-                  : "Server tidak terhubung"}
+            <span className="sidebar-label text-slate-300">{serverStatus}</span>
+            <span className="sidebar-tip pointer-events-none absolute left-full top-1/2 z-10 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-md bg-slate-800 px-2 py-1 text-xs text-white shadow-lg ring-1 ring-white/10" aria-hidden="true">
+              {serverStatus}
             </span>
           </div>
           {apiInfo && (
-            <p className="mt-1 pl-4 text-slate-500">
+            <p className="sidebar-expanded-only mt-1 pl-4 text-slate-400">
               API v{apiInfo.version.replace(/^v/, "")}
               {isTestData && (
                 <>
@@ -282,17 +364,17 @@ export default function DashboardLayout({
 
       {/* KONTEN */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6">
           <button
             type="button"
-            className="-ml-1 rounded-md p-1.5 text-slate-600 hover:bg-slate-100 md:hidden"
+            className="-ml-1 rounded-md p-1.5 text-fg-soft hover:bg-surface-muted md:hidden"
             onClick={() => setIsSidebarOpen(true)}
             aria-label="Buka menu"
           >
             <MenuIcon className="h-5 w-5" />
           </button>
-          <span className="text-sm font-semibold text-slate-900 md:hidden">
-            WAWA Scheduler
+          <span className="md:hidden">
+            <LogoLockup layout="landscape" variant="tile" showTagline={false} />
           </span>
 
           <div className="relative ml-auto" ref={dropdownRef}>
@@ -301,49 +383,57 @@ export default function DashboardLayout({
               onClick={() => setIsProfileOpen((open) => !open)}
               aria-expanded={isProfileOpen}
               aria-haspopup="menu"
-              className="flex items-center gap-2.5 rounded-lg p-1 pr-2 text-left transition hover:bg-slate-100"
+              className="flex items-center gap-2.5 rounded-lg p-1 pr-2 text-left transition hover:bg-surface-muted"
             >
-              <Avatar photoURL={user.photoURL} email={user.email} size={32} />
+              <UserAvatar
+                photoURL={user.photoURL}
+                name={user.displayName}
+                email={user.email}
+                size={32}
+              />
               <span className="hidden max-w-48 flex-col leading-tight sm:flex">
-                <span className="truncate text-sm font-medium text-slate-800">
+                <span className="truncate text-sm font-medium text-fg">
                   {displayName}
                 </span>
-                <span className="truncate text-xs text-slate-500">
+                <span className="truncate text-xs text-muted">
                   {user.email}
                 </span>
               </span>
-              <ChevronDownIcon className="hidden h-4 w-4 text-slate-400 sm:block" />
+              <ChevronDownIcon className="hidden h-4 w-4 text-muted sm:block" />
             </button>
 
             {isProfileOpen && (
               <div
                 role="menu"
-                className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-lg"
+                className="absolute right-0 mt-2 w-64 rounded-xl border border-line bg-surface p-2 shadow-lg"
               >
-                <div className="border-b border-slate-100 px-3 pb-3 pt-2">
-                  <p className="truncate text-sm font-medium text-slate-900">
+                <div className="border-b border-line px-3 pb-3 pt-2">
+                  <p className="truncate text-sm font-medium text-fg">
                     {displayName}
                   </p>
-                  <p className="truncate text-xs text-slate-500">{user.email}</p>
-                  <p className="mt-1 text-xs text-emerald-700">
+                  <p className="truncate text-xs text-muted">{user.email}</p>
+                  <p className="mt-1 text-xs text-accent-fg">
                     {isSuperAdmin ? "Super Admin" : "Staf"}
                   </p>
+                </div>
+                <div className="border-b border-line">
+                  <ThemeMenu />
                 </div>
                 <div className="pt-1">
                   <Link
                     href="/dashboard/account"
                     role="menuitem"
                     onClick={() => setIsProfileOpen(false)}
-                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-fg-soft hover:bg-surface-muted"
                   >
-                    <UserIcon className="h-4 w-4 text-slate-400" />
+                    <UserIcon className="h-4 w-4 text-muted" />
                     Akun
                   </Link>
                   <button
                     type="button"
                     role="menuitem"
                     onClick={logout}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-rose-600 hover:bg-rose-50"
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40"
                   >
                     <LogoutIcon className="h-4 w-4" />
                     Keluar
@@ -358,8 +448,8 @@ export default function DashboardLayout({
           {children}
         </main>
 
-        <footer className="px-4 py-4 text-center text-xs text-slate-400 sm:px-6">
-          © {new Date().getFullYear()} Yayasan Indah Berbagi
+        <footer className="px-4 py-4 text-center text-xs text-muted sm:px-6">
+          <Credits />
         </footer>
       </div>
     </div>

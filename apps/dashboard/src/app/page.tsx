@@ -1,5 +1,6 @@
 "use client";
 
+import { PageLoader } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -14,11 +15,5 @@ export default function RootPage() {
     }
   }, [user, loading, router]);
 
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-white">
-      <p className="text-sm text-slate-500" role="status">
-        Memeriksa sesi login...
-      </p>
-    </div>
-  );
+  return <PageLoader label="Memeriksa sesi login..." />;
 }

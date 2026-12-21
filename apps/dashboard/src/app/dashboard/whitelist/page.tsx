@@ -8,12 +8,20 @@ import {
 import {
   Card,
   ErrorBanner,
+  LoadingRegion,
   PageHeader,
+  Skeleton,
+  Spinner,
   Toast,
   primaryButton,
+  rowButton,
   useNotice,
 } from "@/components/ui";
-import { API_BASE_URL } from "@/lib/schedules";
+import {
+  API_BASE_URL,
+  FETCH_TIMEOUT_MS,
+  describeFetchError,
+} from "@/lib/schedules";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface WhitelistItem {
@@ -38,6 +46,8 @@ export default function WhitelistPage() {
   const [saving, setSaving] = useState(false);
   const [fetching, setFetching] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const fetchWhitelist = useCallback(async () => {
     if (!user) return;
@@ -45,13 +55,14 @@ export default function WhitelistPage() {
       const token = await user.getIdToken();
       const res = await fetch(`${API_BASE_URL}/api/whitelist`, {
         headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setWhitelist((await res.json()) as WhitelistItem[]);
       setFetchError(null);
     } catch (error) {
       console.error("Gagal mengambil data whitelist:", error);
-      setFetchError(error instanceof Error ? error.message : "Terjadi kesalahan");
+      setFetchError(describeFetchError(error));
     } finally {
       setFetching(false);
     }
@@ -128,6 +139,7 @@ export default function WhitelistPage() {
     )
       return;
 
+    setDeletingId(item.id);
     try {
       const token = await user.getIdToken();
       const res = await fetch(`${API_BASE_URL}/api/whitelist/${item.id}`, {
@@ -143,6 +155,8 @@ export default function WhitelistPage() {
         type: "error",
         text: `Gagal menghapus: ${(error as Error).message}`,
       });
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -151,10 +165,10 @@ export default function WhitelistPage() {
       <div className="space-y-6">
         <PageHeader title="Whitelist Email" />
         <Card>
-          <p className="text-sm font-medium text-slate-900">
+          <p className="text-sm font-medium text-fg">
             Halaman ini khusus Super Admin
           </p>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-muted">
             Hubungi Super Admin kalau ada staf yang perlu ditambahkan atau
             dihapus aksesnya.
           </p>
@@ -177,10 +191,10 @@ export default function WhitelistPage() {
           </label>
           <div className="flex flex-col gap-3 sm:flex-row">
             <div
-              className={`flex flex-1 items-center rounded-lg border bg-white focus-within:ring-2 ${
+              className={`flex flex-1 items-center rounded-lg border bg-surface focus-within:ring-2 ${
                 inputError
-                  ? "border-rose-400 focus-within:ring-rose-500/30"
-                  : "border-slate-300 focus-within:border-emerald-500 focus-within:ring-emerald-500/30"
+                  ? "border-rose-400 dark:border-rose-700 focus-within:ring-rose-500/30"
+                  : "border-line-strong focus-within:border-emerald-500 focus-within:ring-emerald-500/30"
               }`}
             >
               <input
@@ -196,10 +210,10 @@ export default function WhitelistPage() {
                 }}
                 aria-invalid={Boolean(inputError)}
                 aria-describedby="new-email-hint"
-                className="min-w-0 flex-1 rounded-lg bg-transparent px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                className="min-w-0 flex-1 rounded-lg bg-transparent px-3 py-2 text-sm text-fg placeholder:text-muted focus:outline-none"
               />
               {!newEmail.includes("@") && (
-                <span className="pr-3 text-sm text-slate-500">
+                <span className="pr-3 text-sm text-muted">
                   @{ALLOWED_DOMAIN}
                 </span>
               )}
@@ -207,14 +221,16 @@ export default function WhitelistPage() {
             <button
               type="submit"
               disabled={saving || !newEmail.trim()}
+              aria-busy={saving}
               className={primaryButton}
             >
+              {saving && <Spinner />}
               {saving ? "Menambahkan..." : "Tambah"}
             </button>
           </div>
           <p
             id="new-email-hint"
-            className={`mt-2 text-xs ${inputError ? "text-rose-600" : "text-slate-500"}`}
+            className={`mt-2 text-xs ${inputError ? "text-rose-700 dark:text-rose-300" : "text-muted"}`}
             role={inputError ? "alert" : undefined}
           >
             {inputError ??
@@ -226,25 +242,50 @@ export default function WhitelistPage() {
       {fetchError && (
         <ErrorBanner
           message={`Daftar whitelist gagal dimuat: ${fetchError}`}
-          onRetry={() => void fetchWhitelist()}
+          onRetry={() => {
+            setRetrying(true);
+            void fetchWhitelist().finally(() => setRetrying(false));
+          }}
+          retrying={retrying}
         />
       )}
 
       <Card
         title="Email terdaftar"
-        description={fetching ? undefined : `${whitelist.length} email`}
+        description={
+          fetching || (fetchError && whitelist.length === 0)
+            ? undefined
+            : `${whitelist.length} email`
+        }
         bodyClassName=""
       >
         {fetching ? (
-          <p className="px-4 py-8 text-center text-sm text-slate-500 sm:px-6">
-            Memuat daftar...
+          <LoadingRegion label="Memuat daftar email...">
+            <ul className="divide-y divide-line">
+              {[0, 1, 2].map((i) => (
+                <li
+                  key={i}
+                  className="flex items-center justify-between gap-4 px-4 py-3 sm:px-6"
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <Skeleton className="h-4 w-56 max-w-full" />
+                    <Skeleton className="h-3 w-40 max-w-full" />
+                  </div>
+                  <Skeleton className="h-6 w-14 shrink-0" />
+                </li>
+              ))}
+            </ul>
+          </LoadingRegion>
+        ) : sorted.length === 0 && fetchError ? (
+          <p className="px-4 py-8 text-center text-sm text-muted sm:px-6">
+            Daftar email belum bisa dimuat.
           </p>
         ) : sorted.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-slate-500 sm:px-6">
+          <p className="px-4 py-8 text-center text-sm text-muted sm:px-6">
             Belum ada email terdaftar. Tambahkan email staf lewat form di atas.
           </p>
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-line">
             {sorted.map((item) => {
               const isOwner = item.email === SUPER_ADMIN_EMAIL;
               return (
@@ -253,10 +294,10 @@ export default function WhitelistPage() {
                   className="flex items-center justify-between gap-4 px-4 py-3 sm:px-6"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-slate-900">
+                    <p className="truncate text-sm font-medium text-fg">
                       {item.email}
                     </p>
-                    <p className="mt-0.5 truncate text-xs text-slate-500">
+                    <p className="mt-0.5 truncate text-xs text-muted">
                       {item.createdAt
                         ? `Ditambahkan ${new Date(item.createdAt).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}`
                         : "Tanggal tidak tercatat"}
@@ -264,16 +305,21 @@ export default function WhitelistPage() {
                     </p>
                   </div>
                   {isOwner ? (
-                    <span className="shrink-0 text-xs text-slate-400">
+                    <span className="shrink-0 text-xs text-muted">
                       Super Admin
                     </span>
                   ) : (
                     <button
                       type="button"
                       onClick={() => handleDelete(item)}
-                      className="shrink-0 rounded-md px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                      disabled={deletingId !== null}
+                      aria-busy={deletingId === item.id}
+                      className={`${rowButton} shrink-0 text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40`}
                     >
-                      Hapus
+                      {deletingId === item.id && (
+                        <Spinner className="h-3.5 w-3.5" />
+                      )}
+                      {deletingId === item.id ? "Menghapus..." : "Hapus"}
                     </button>
                   )}
                 </li>

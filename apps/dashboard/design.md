@@ -392,3 +392,164 @@ Langkah deploy:
 2. API production: jangan set `SCHEDULE_COLLECTION` (default `schedules`). Opsional `INSTANCE_NAME=production`. Saat start, log harus menampilkan `Koleksi jadwal : schedules` dan `✅ Baileys bisa dihubungi`.
 3. Urutan: bot → API → dashboard (`bun run deploy`).
 4. Setelah naik: buka `/api/info`, cek footer sidebar dashboard ("Server terhubung", tanpa label "data uji"), lalu kirim satu jadwal "+1 menit" ke saluran Testing.
+
+---
+
+## 7. Usulan P17 — Logo baru, mode terang/gelap, dan sidebar yang bisa diciutkan (2026-12-21)
+
+**Status (2026-12-21): disetujui dan diterapkan di working copy, belum dicek di browser.** typecheck, lint, `bun test` (13 tes) dan `build:cf` lolos. Rencana: `docs/superpowers/plans/2026-12-21-dashboard-logo-theme-sidebar.md`.
+
+### Tujuan
+
+1. Ganti logo sementara (kotak hijau berhuruf "W") dengan logo final: dua gelembung chat yang saling menyambung, dari ide "WA to WA". Contoh semua varian: [Logo WAWA Scheduler](https://claude.ai/artifact/8yLvm7MoiJicQGecZ7qiBj).
+2. Dashboard punya mode **Terang / Gelap / Ikuti sistem**.
+3. Sidebar desktop bisa **diciutkan dan dibuka** dengan animasi.
+
+Bukan tujuan: mengubah tata letak halaman, alur kerja jadwal, atau warna aksen hijau. Tidak ada perubahan di API atau gateway.
+
+Gagal kalau: teks jadi sulit dibaca di salah satu mode (kontras di bawah 4.5:1), layar berkedip putih saat dibuka dalam mode gelap, atau sidebar di HP ikut berubah.
+
+### A. Logo (campuran)
+
+| Tempat | Varian |
+|---|---|
+| Ikon tab browser (`src/app/icon.svg`, menggantikan `favicon.ico`) | tanda **dalam kotak** |
+| Sidebar terbuka | landscape **dalam kotak**: tanda 32 px + "**WAWA** Scheduler" + baris kecil "Part of WAWA-Forwarder" |
+| Sidebar diciutkan | tanda **dalam kotak** saja (bentuknya sama, jadi transisinya mulus) |
+| Header versi HP | landscape dalam kotak, tanpa baris kecil (ruang sempit) |
+| Halaman login | portrait **tanpa kotak**: tanda besar, "WAWA", "SCHEDULER", "Part of WAWA-Forwarder" |
+
+- Satu komponen baru `src/components/logo.tsx`: `LogoMark` (prop `variant: "tile" | "bare"`, `size`) dan `LogoLockup` (prop `layout: "landscape" | "portrait"`, `variant`, `showTagline`). SVG inline, sehingga warnanya ikut mode lewat CSS dan tidak perlu file gambar per mode.
+- Geometri tanda (viewBox 48): gelembung belakang mint `M25 19h8a7 7 0 0 1 7 7v3a7 7 0 0 1-4 6.3V41l-6-5h-5a7 7 0 0 1-7-7v-3a7 7 0 0 1 7-7z`, gelembung depan `M15 10h8a7 7 0 0 1 7 7v3a7 7 0 0 1-7 7h-5l-6 5.5v-5.9A7 7 0 0 1 8 20v-3a7 7 0 0 1 7-7z` dengan garis pemisah 3 px berwarna latar, keduanya digeser -1.5 pada sumbu Y.
+- Warna: kotak `#059669`, depan putih, belakang `#a7f3d0` (sama di kedua mode). Tanpa kotak: terang = depan `#059669`, belakang `#6ee7b7`, pemisah `#ffffff`; gelap = depan `#34d399`, belakang `#a7f3d0`, pemisah warna latar gelap.
+- Tidak memakai ikon telepon-dalam-gelembung milik WhatsApp (merek dagang Meta).
+
+### B. Mode terang/gelap
+
+**Pendekatan yang dipertimbangkan:**
+
+| | Cara | Kelebihan | Kekurangan |
+|---|---|---|---|
+| B1 | Tambah `dark:` di setiap kelas warna | Pola Tailwind standar | ±250 kelas di 10 file harus disentuh satu per satu; mudah ada yang terlewat; kode makin panjang |
+| **B2 (usulan)** | **Token warna semantik**: variabel CSS di `globals.css` (`--color-page`, `--color-surface`, `--color-fg`, `--color-muted`, `--color-line`, …) yang nilainya berganti di bawah kelas `.dark`, lalu kelas `bg-white`/`text-slate-*` diganti `bg-surface`/`text-muted` | Satu tempat untuk semua warna; mode gelap tinggal mengganti nilai; komponen baru otomatis ikut | Sekali refactor kelas warna di semua halaman |
+| B3 | Timpa skala `slate` Tailwind di mode gelap | Hampir tanpa ubah kelas | Membingungkan (`bg-white` tidak lagi putih); warna non-slate tetap salah |
+
+Usulan: **B2**. Tailwind 4: `@custom-variant dark (&:where(.dark, .dark *));` plus `@theme inline` yang memetakan token ke variabel.
+
+**Token (nilai terang → gelap, semua lolos kontras 4.5:1 untuk teks):**
+
+| Token | Dipakai untuk | Terang | Gelap |
+|---|---|---|---|
+| `page` | latar halaman | `#f8fafc` | `#0b1120` |
+| `surface` | kartu, header, menu | `#ffffff` | `#111827` |
+| `surface-muted` | hover, baris, input nonaktif | `#f1f5f9` | `#1e293b` |
+| `fg` | teks utama | `#0f172a` | `#f1f5f9` |
+| `fg-soft` | teks sekunder | `#334155` | `#cbd5e1` |
+| `muted` | keterangan kecil | `#5b6676` | `#94a3b8` |
+| `line` | garis, border | `#e2e8f0` | `#1e293b` |
+| `line-strong` | border input | `#cbd5e1` | `#334155` |
+| `accent` / `on-accent` | tombol utama (latar / teks) | `emerald-700` / putih | `emerald-400` / `#022c22` |
+
+Dua temuan kontras dari tampilan sekarang ikut diperbaiki: teks putih di tombol `emerald-600` hanya 3.77:1 (gagal untuk teks kecil) → latar `emerald-700` (5.48:1); abu-abu `slate-500` di atas `slate-100` hanya 4.34:1 → token `muted` `#5b6676` (5.31:1). Di mode gelap tombol hijau terang memakai teks hijau sangat gelap (7.88:1), karena putih di atas hijau terang tidak terbaca.
+
+Sidebar tetap gelap di kedua mode (sudah `slate-900`); di mode gelap sedikit lebih gelap dari `surface` supaya tetap terpisah. Badge status (Menunggu/Gagal/Terkirim) mendapat pasangan warna gelap masing-masing.
+
+**Perilaku:**
+- Pilihan di menu profil: **Terang / Gelap / Ikuti sistem** (radio, ikon matahari/bulan/monitor). Bawaan: Ikuti sistem.
+- Disimpan di `localStorage` (`wawa-theme`). "Ikuti sistem" ikut berubah kalau setelan OS berubah saat halaman terbuka.
+- **Tanpa kedipan:** skrip kecil sebaris di `<head>` (`src/app/layout.tsx`) membaca `localStorage` dan memasang kelas `dark` di `<html>` sebelum halaman dilukis. `<html suppressHydrationWarning>`.
+- Logika murni (membaca nilai tersimpan, menentukan mode efektif dari pilihan + setelan sistem) di `src/lib/theme.ts`, dites dengan `bun test`.
+- Halaman login ikut mode juga (latar hijau tua tetap, panel kanan mengikuti token).
+
+### C. Sidebar bisa diciutkan (desktop, `md` ke atas)
+
+- Tombol di bawah sidebar, di atas status server: ikon panah ganda `«` / `»`, `aria-label` "Ciutkan sidebar" / "Buka sidebar", `aria-expanded`.
+- Lebar **256 px ↔ 72 px**, animasi `transition-[width] duration-200 ease-out`. Label menu, judul grup, dan teks status memudar (`opacity`, 150 ms) lalu disembunyikan; ikon tetap di tempat.
+- Saat diciutkan: logo jadi tanda dalam kotak; tiap menu menampilkan **tooltip** nama menu saat diarahkan mouse **dan** saat difokuskan keyboard; status server jadi titik warna saja dengan tooltip.
+- Disimpan di `localStorage` (`wawa-sidebar`). Dipasang lewat skrip `<head>` yang sama supaya tidak "meloncat" saat halaman dibuka.
+- `prefers-reduced-motion: reduce` → tanpa animasi (`motion-reduce:transition-none`).
+- **HP tidak berubah:** tetap laci geser dengan latar gelap seperti sekarang; tombol ciutkan tidak tampil.
+
+### File yang disentuh
+
+- Baru: `src/components/logo.tsx`, `src/lib/theme.ts` (+ `theme.test.ts`), `src/components/ThemeMenu.tsx`, `src/app/icon.svg`.
+- Diubah: `src/app/globals.css` (token + varian `dark`), `src/app/layout.tsx` (skrip `<head>`, metadata ikon), `src/app/dashboard/layout.tsx` (logo, tombol ciutkan, menu tema), `src/app/login/page.tsx` (logo portrait), `src/components/ui.tsx`, `src/components/icons.tsx` (ikon baru), lalu kelas warna di halaman `dashboard/*` ke token.
+- Dihapus: `src/app/favicon.ico` (diganti `icon.svg`).
+
+### Pengujian
+
+- `bun test`: logika `theme.ts` (pilihan tersimpan tidak valid → "Ikuti sistem"; sistem gelap + "Ikuti sistem" → gelap; dst.).
+- `bun run typecheck`, `bun run lint`, `bun run build:cf`.
+- Manual di preview staging, kedua mode: semua halaman (login, ringkasan, jadwal, whitelist, akun), toast, badge status, input fokus; sidebar buka/ciut + muat ulang (tidak meloncat); keyboard Tab ke menu saat diciutkan (tooltip muncul); HP: laci tetap normal; reduce motion aktif → tanpa animasi.
+
+### Diserahkan ke pelaksana
+
+- Ikon matahari/bulan/monitor dan panah ganda: SVG garis sederhana, gaya sama dengan `icons.tsx`.
+- Nilai warna badge status di mode gelap: turunan dari warna yang ada, asal lolos kontras.
+
+### Catatan penerapan
+
+- Celah antar gelembung di `LogoMark` dibuat dengan `<mask>` SVG (transparan), bukan garis berwarna latar, jadi satu komponen cocok di latar putih, gelap, sidebar, dan panel hijau login.
+- Login di HP memakai lockup mendatar (bertile); lockup tegak (tanpa kotak, tagline 10 px) hanya di desktop, karena hero di HP setinggi header.
+- Pilihan tema ada di menu profil (grup "Tampilan"). Mode "Sistem" mengikuti perubahan mode OS tanpa reload (`useSystemThemeSync` di layout dashboard).
+- Status ciut sidebar dibaca React lewat `useSyncExternalStore` dari `<html data-sidebar>`; lebar tetap diatur CSS sehingga tidak meloncat saat hidrasi.
+- Ikut diperbaiki demi kontras: judul grup menu sidebar dan versi API `slate-500` → `slate-400`; tombol utama, avatar, dan filter aktif memakai token `accent`/`fg`; tombol "Keluar" `rose-600` → `rose-700`.
+- Warna badge/toast/error di mode gelap: `-950/40` untuk latar, `-800` untuk garis, `-300` untuk teks.
+
+## 8. Usulan P18: Skeleton saat memuat, tombol dengan status loading, dan sisa temuan review P17 (2026-12-21)
+
+**Status: diminta langsung oleh pemilik repo, diterapkan di working copy, belum dicek di browser.**
+
+### Masalah
+
+- Saat data pertama dimuat, kartu hanya menampilkan teks "Memuat ...". Tata letak meloncat ketika data datang, dan pengguna tidak melihat bentuk isi yang sedang ditunggu.
+- Tombol yang menjalankan permintaan ke API (Simpan jadwal, Tambah email, Kirim ulang, Hapus, Coba lagi) hanya dinonaktifkan atau berganti teks. Kirim ulang dan Hapus di daftar tidak punya tanda apa pun, jadi bisa diklik berkali-kali.
+- Saat API gagal dan belum ada data, Ringkasan tetap menampilkan keadaan kosong ("Tidak ada jadwal yang menunggu"), seolah datanya memang kosong.
+
+### Perubahan
+
+- `ui.tsx`: `Skeleton` (blok `bg-surface-muted` dengan `animate-pulse`, mati di `prefers-reduced-motion`) dan `Spinner` (lingkaran berputar 16 px, `aria-hidden`). Setiap grup skeleton dibungkus `role="status"` dengan teks khusus pembaca layar.
+- Skeleton mengikuti bentuk isi aslinya: antrean (blok jadwal terdekat + baris), angka status, baris aktivitas, baris daftar jadwal, baris email whitelist, dan kerangka dashboard (sidebar + header) saat sesi login diperiksa.
+- Tombol async: spinner di kiri label + label berganti ("Menyimpan...", "Mengirim ulang...", "Menghapus..."), `aria-busy`, dan tombol lain di baris yang sama ikut nonaktif selama proses.
+- Ringkasan: kalau gagal dimuat dan belum ada data, kartu menulis "Belum bisa dimuat." dan angka status "-", bukan keadaan kosong.
+- Teks merah `rose-600` di atas latar `rose-50` saat hover (4.4:1) jadi `rose-700`.
+- Sisa temuan review P17: ikon sidebar diciutkan di tengah, nav tetap bisa di-scroll saat diciutkan (tooltip dipindah ke `position: fixed`), pilihan tema bertahan walau localStorage diblokir, tombol ciutkan tidak mengumumkan status dua kali, status server saat diciutkan bisa dibaca keyboard, media query HP memakai `width < 48rem`.
+
+### Alasan animasi (MOTION 1)
+
+Pulse pada skeleton dan putaran spinner hanya menandakan proses yang sedang berjalan. Tidak ada animasi dekoratif lain.
+
+### Tambahan P18 (permintaan pemilik repo, 2026-12-21)
+
+- **Sidebar diciutkan:** klik di area kosong sidebar (desktop) langsung membukanya; link dan tombol tetap menjalankan aksinya. Menutup tetap lewat tombol "Ciutkan sidebar". Kursor pointer di sidebar saat diciutkan.
+- **Hero login, teks baru (versi pendek):** judul "Tulis sekarang, tayang nanti." dan subjudul "Penjadwal postingan saluran WhatsApp." Slogan menyebut inti masalahnya (posting tanpa harus standby di jam tayang), subjudul menjelaskan produknya.
+- **Footer:** hanya kredit "by Muh. Ismail with <ikon kopi>" (nama tertaut ke https://github.com/muhismail015, tab baru), tanpa baris hak cipta dan tahun.
+- **Hero login, logo:** lockup portrait diganti lockup mendatar bertile (sama dengan sidebar), versi besar (tanda 44 px) di desktop. Bagian 7.A ("login: portrait") tidak berlaku lagi.
+- **Hero login, latar bergerak:** lingkaran dekoratif diganti 6 gelembung chat dari bentuk logo (3 di HP), putih 8–16 %, melayang pelan 17–34 detik bolak-balik. Hanya `transform` yang dianimasikan; berhenti di `prefers-reduced-motion`; ada tombol jeda (`aria-pressed`) karena geraknya lebih dari 5 detik. Alasan (MOTION 2, khusus login): menegaskan motif "pesan yang berangkat" dari logo, tanpa mengganggu form.
+- **Kontras hero:** gradien jadi `emerald-950 → emerald-800 → teal-700` (sebelumnya berakhir di `teal-500`, putih di atasnya hanya 2.5:1); teks kecil `emerald-50/80–90`.
+
+## 9. Usulan P19: Jadwal tim, semua staf melihat semua jadwal beserta pembuatnya (2026-12-21)
+
+**Status: disetujui pemilik repo (hak ubah: pemilik + Super Admin), diterapkan di working copy, belum dicek di browser.**
+
+### Masalah
+
+Setiap staf hanya melihat jadwal buatannya sendiri (`GET /api/schedule` memfilter `uid`). Di production, staf tidak tahu apa yang sudah dijadwalkan orang lain, sehingga postingan bisa bertabrakan jam atau isinya dobel.
+
+### Perubahan
+
+**API**
+- `GET /api/schedule` dan `GET /api/schedule/:id`: semua jadwal di koleksi, tanpa filter `uid`.
+- `PUT`, `POST /:id/cancel`, `DELETE`: hanya pembuat (`uid` sama) atau Super Admin. Selain itu `403` "Hanya pembuat jadwal atau Super Admin yang bisa mengubahnya." Aturan di `src/lib/permissions.ts` (`canModifySchedule`), dites.
+- Jadwal baru menyimpan `createdBy` (email), `createdByName`, dan `createdByPhoto` dari **ID token** (klaim `email`, `name`, `picture`), bukan dari body request, supaya tidak bisa dipalsukan. `createdBy` di body jadi opsional dan diabaikan.
+- Jadwal lama tanpa nama/foto tetap tampil: nama diambil dari bagian depan email, avatar memakai inisial.
+
+**Dashboard**
+- Komponen `UserAvatar` (foto Google atau inisial) dipindah ke `ui.tsx` dan dipakai di header, daftar jadwal, dan ringkasan.
+- Halaman Jadwal: tiap baris menampilkan avatar + nama pembuat ("Anda" untuk milik sendiri). Filter baru "Semua staf / Punya saya" di samping filter status. Tombol Edit, Kirim ulang, Hapus hanya muncul untuk jadwal yang boleh diubah.
+- Ringkasan: angka dan antrean mencakup seluruh tim; jadwal terdekat dan baris aktivitas menampilkan pembuatnya.
+
+### Dampak
+
+- Sebelum deploy api baru, dashboard baru tetap jalan (api lama hanya mengirim jadwal milik sendiri).
+- Staf bisa membaca isi semua jadwal tim. Ini memang tujuannya; hak ubah tetap dibatasi.

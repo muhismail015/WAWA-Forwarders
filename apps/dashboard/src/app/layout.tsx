@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { AuthProvider } from "@/context/AuthContext";
+import { ThemeSync } from "@/components/ThemeMenu";
+import { BOOT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"] });
@@ -16,8 +18,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="id">
-      <body className={inter.className} suppressHydrationWarning>
+    // Skrip <head> memasang kelas "dark" dan data-sidebar sebelum hidrasi.
+    <html lang="id" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
+      </head>
+      <body
+        className={`${inter.className} bg-page text-fg`}
+        suppressHydrationWarning
+      >
+        <ThemeSync />
         <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
