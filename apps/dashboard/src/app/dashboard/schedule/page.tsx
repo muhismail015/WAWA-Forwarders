@@ -76,7 +76,7 @@ export default function SchedulePage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Form States
-  const [channelJid, setChannelJid] = useState(CHANNELS[0].channel_jid);
+  const [channelJid, setChannelJid] = useState(CHANNELS[0]?.channel_jid ?? "");
   const [text, setText] = useState("");
   const [mediaType, setMediaType] = useState<MediaType>("none");
   const [uploadSource, setUploadSource] = useState<"file" | "url">("file");
@@ -437,6 +437,9 @@ export default function SchedulePage() {
                   className={inputClass}
                   required
                 >
+                  {CHANNELS.length === 0 && (
+                    <option value="">Belum ada saluran (isi NEXT_PUBLIC_CHANNELS)</option>
+                  )}
                   {CHANNELS.map((channel) => (
                     <option key={channel.channel_jid} value={channel.channel_jid}>
                       {channel.name}
