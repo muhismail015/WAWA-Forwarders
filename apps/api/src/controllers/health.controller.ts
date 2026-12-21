@@ -6,7 +6,8 @@ export const checkVersion = async () => {
     status: "online",
     name: apiPackageJson.name,
     version: apiPackageJson.version || "1.0.0",
-    environment: process.env.NODE_ENV || "development",
+    // APP_ENV (staging/production) yang menentukan lingkungan; NODE_ENV hanya mode runtime.
+    environment: process.env.APP_ENV || process.env.NODE_ENV || "development",
     instance: INSTANCE_ID,
     scheduleCollection: SCHEDULE_COLLECTION,
   };
