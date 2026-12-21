@@ -4,7 +4,8 @@ export type ScheduleStatus =
   | "posted"
   | "failed"
   | "cancelled";
-export type MediaType = "image" | "video" | "audio" | "poll" | "none";
+// "audio" = pesan suara (voice note), "link" = lagu dari link YouTube/Spotify
+export type MediaType = "image" | "video" | "audio" | "poll" | "link" | "none";
 
 export interface PollInput {
   question: string;

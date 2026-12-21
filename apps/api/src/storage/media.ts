@@ -8,6 +8,7 @@ export const ALLOWED_MIME = [
   "audio/mpeg",
   "audio/mp4",
   "audio/ogg",
+  "audio/opus",
   "audio/aac",
 ];
 

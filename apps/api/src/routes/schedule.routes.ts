@@ -8,6 +8,7 @@ const mediaTypeSchema = t.Union([
   t.Literal("video"),
   t.Literal("audio"),
   t.Literal("poll"),
+  t.Literal("link"),
   t.Literal("none"),
 ]);
 

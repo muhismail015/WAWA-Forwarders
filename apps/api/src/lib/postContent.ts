@@ -31,11 +31,49 @@ export function validateScheduleContent(input: {
     return null;
   }
 
+  if (mediaType === "link") {
+    if (!input.mediaUrl?.trim()) return "Link lagu wajib diisi.";
+    const linkError = songLinkError(input.mediaUrl);
+    if (linkError) return linkError;
+    if (/https?:\/\/|www\./i.test(input.text ?? ""))
+      return "Teks pengantar tidak boleh berisi link lain (pratinjau diambil dari link pertama).";
+    return null;
+  }
+
   if (mediaType === "image" || mediaType === "video" || mediaType === "audio") {
     return input.mediaUrl ? null : "File media wajib diunggah.";
   }
 
   return input.text?.trim() ? null : "Teks postingan wajib diisi.";
+}
+
+// Jenis "Lagu" (design.md dashboard §12 / P22). Sama dengan daftar di gateway (buildPayloads.ts).
+const SONG_HOSTS = new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "music.youtube.com",
+  "youtu.be",
+  "open.spotify.com",
+  "spotify.link",
+]);
+
+export function songLinkError(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return "Link lagu tidak valid.";
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || !SONG_HOSTS.has(parsed.hostname)) {
+    return "Link lagu harus dari YouTube, YouTube Music, atau Spotify (https).";
+  }
+  return null;
+}
+
+// Pesan suara tahap B1 (P22): hanya ogg/opus sampai konversi ffmpeg (B2) disetujui.
+export function isVoiceNoteMime(mime: string): boolean {
+  return mime === "audio/ogg" || mime === "audio/opus";
 }
 
 export function normalizePoll(poll: PollInput): PollInput {
