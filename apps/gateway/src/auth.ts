@@ -59,7 +59,6 @@ export function useSQLiteAuthState(): {
 
       //   set: async (data) => {
       set: async (data: Parameters<AuthenticationState["keys"]["set"]>[0]) => {
-        console.log("========== KEYS.SET ==========");
         // console.dir(data, { depth: null });
 
         const insert = db.prepare(`

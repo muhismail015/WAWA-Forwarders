@@ -8,6 +8,7 @@ import { markDisconnected, setActiveSock } from "../api/index.js";
 import { checkAndSendEduwisata } from "./automations/eduwisata.js";
 import { shouldReconnect } from "./reconnect.js";
 import { handleCommand } from "./commandGate.js";
+import { summarizeMessage } from "./logSummary.js";
 import { CONFIG } from "../config/index.js";
 import { isProduction } from "./sendGuard.js";
 import { maybeRequestPairingCode, normalizePairingNumber } from "./pairing.js";
@@ -34,7 +35,7 @@ export function registerEvents(sock: any) {
 
     if (!msg?.message) return;
 
-    console.log("📩 MESSAGE INCOMING:", JSON.stringify(msg, null, 2));
+    console.log(summarizeMessage(msg));
 
     const text =
       msg.message.conversation ||
