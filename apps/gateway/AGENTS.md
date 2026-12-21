@@ -122,7 +122,8 @@ data/session.db           # SQLite runtime (gitignored)
 - `tsconfig` strict, plus `noUncheckedIndexedAccess` dan `exactOptionalPropertyTypes`. Objek Baileys umumnya bertipe `any` (`sock: any, msg: any`). Ikuti pola itu daripada memaksakan tipe parsial.
 - Signature command: `async (sock, msg, text) => void`. Daftarkan di `commandsMap` di [src/whatsapp/commands/index.ts](src/whatsapp/commands/index.ts). Kalau command tidak boleh diteruskan dari chat pribadi, tambahkan juga ke `ignoredCommands` di `forwarder.ts`.
 - Command yang khusus untuk grup admin diawali `if (!isGroupMessage(msg)) return;`.
-- Setiap pengiriman pesan keluar ke user/grup sebaiknya lewat `addToQueue` agar ada jeda anti-spam. React boleh dikirim langsung.
+- Setiap pengiriman pesan keluar ke user/grup sebaiknya lewat antrean agar ada jeda anti-spam: `addToQueue` (tanpa menunggu hasil) atau `runInQueue` (Promise yang resolve/reject setelah job selesai, dipakai saat hasil kirim perlu diketahui). React boleh dikirim langsung.
+- Balasan `.rep` memakai `runInQueue`, lalu [commands/replyStatus.ts](src/whatsapp/commands/replyStatus.ts) memberi ✅ hanya kalau terkirim, ❌ + keterangan kalau gagal (termasuk diblokir sendGuard).
 - Query SQLite memakai `db.prepare(...).run/get/all` secara sinkron. Skema tabel baru ditambahkan di `sqlite.ts` dengan `CREATE TABLE IF NOT EXISTS`. Perubahan kolom pada tabel yang sudah ada ditaruh di `migrate.ts`.
 - Log console memakai emoji dan bahasa Indonesia, mengikuti gaya yang sudah ada.
 

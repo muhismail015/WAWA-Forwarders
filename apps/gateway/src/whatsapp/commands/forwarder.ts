@@ -4,7 +4,8 @@ import moment from "moment";
 import { saveMessage, getMessageById } from "../../database/messages.js";
 import downloadMedia from "../../utils/downloadMediaMessage.js";
 import getContextInfo from "../../utils/getContextInfo.js";
-import { addToQueue } from "../../queue/messageQueue.js";
+import { addToQueue, runInQueue } from "../../queue/messageQueue.js";
+import { reportReplyDelivery } from "./replyStatus.js";
 import { isWhitelisted } from "../../database/whitelist.js";
 
 export async function forwarder(sock: any, msg: any, text: string) {
@@ -306,10 +307,12 @@ export async function forwarder(sock: any, msg: any, text: string) {
     return;
   }
 
+  let delivery: Promise<void> | undefined;
+
   switch (adminMessageType) {
     case "extendedTextMessage":
     case "conversation":
-      await addToQueue(async () => {
+      delivery = runInQueue(async () => {
         await sock.sendMessage(
           original.user_jid,
           {
@@ -324,7 +327,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
     case "imageMessage": {
       const buffer = await downloadMedia(sock, msg);
 
-      await addToQueue(async () => {
+      delivery = runInQueue(async () => {
         await sock.sendMessage(
           original.user_jid,
           {
@@ -340,7 +343,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
     case "videoMessage": {
       const buffer = await downloadMedia(sock, msg);
 
-      await addToQueue(async () => {
+      delivery = runInQueue(async () => {
         await sock.sendMessage(
           original.user_jid,
           {
@@ -356,7 +359,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
     case "audioMessage": {
       const buffer = await downloadMedia(sock, msg);
 
-      await addToQueue(async () => {
+      delivery = runInQueue(async () => {
         await sock.sendMessage(
           original.user_jid,
           {
@@ -372,7 +375,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
     case "messageContextInfo": {
       const buffer = await downloadMedia(sock, msg);
 
-      await addToQueue(async () => {
+      delivery = runInQueue(async () => {
         await sock.sendMessage(original.user_jid, {
           document: buffer,
           fileName:
@@ -391,7 +394,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
     case "documentMessage": {
       const buffer = await downloadMedia(sock, msg);
 
-      await addToQueue(async () => {
+      delivery = runInQueue(async () => {
         await sock.sendMessage(
           original.user_jid,
           {
@@ -407,7 +410,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
     }
 
     case "locationMessage":
-      await addToQueue(async () => {
+      delivery = runInQueue(async () => {
         await sock.sendMessage(
           original.user_jid,
           {
@@ -423,7 +426,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
       break;
 
     case "contactsArrayMessage":
-      await addToQueue(async () => {
+      delivery = runInQueue(async () => {
         await sock.sendMessage(
           original.user_jid,
           {
@@ -443,7 +446,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
       break;
 
     case "contactMessage":
-      await addToQueue(async () => {
+      delivery = runInQueue(async () => {
         await sock.sendMessage(
           original.user_jid,
           {
@@ -463,10 +466,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
       break;
   }
 
-  await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
-    react: {
-      text: "✅",
-      key: msg.key,
-    },
-  });
+  // ✅ hanya setelah balasan benar-benar terkirim, ❌ kalau gagal. Tidak di-await
+  // supaya handler pesan tidak tertahan jeda antrean.
+  void reportReplyDelivery(sock, CONFIG.TARGET_GROUP_JID, msg.key, delivery);
 }

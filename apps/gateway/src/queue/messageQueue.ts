@@ -4,8 +4,17 @@ const queue: QueueJob[] = [];
 
 let processing = false;
 
-function randomDelay(min = 3000, max = 6000) {
-  return Math.floor(Math.random() * (max - min + 1)) + min;
+// Jeda acak antar job (anti-spam). Bisa diubah lewat configureQueueDelay (mis. 0 di test).
+let minDelayMs = 3000;
+let maxDelayMs = 6000;
+
+export function configureQueueDelay(min: number, max: number) {
+  minDelayMs = min;
+  maxDelayMs = max;
+}
+
+function randomDelay() {
+  return Math.floor(Math.random() * (maxDelayMs - minDelayMs + 1)) + minDelayMs;
 }
 
 function sleep(ms: number) {
@@ -27,9 +36,10 @@ async function processQueue() {
     try {
       const delay = randomDelay();
 
-      console.log(`[QUEUE] menunggu ${delay} ms`);
-
-      await sleep(delay);
+      if (delay > 0) {
+        console.log(`[QUEUE] menunggu ${delay} ms`);
+        await sleep(delay);
+      }
 
       await job();
     } catch (err) {
@@ -40,8 +50,28 @@ async function processQueue() {
   processing = false;
 }
 
+/** Masukkan job ke antrean tanpa menunggu hasilnya (fire-and-forget). */
 export async function addToQueue(job: QueueJob) {
   queue.push(job);
 
   processQueue();
+}
+
+/**
+ * Masukkan job ke antrean dan tunggu sampai job itu selesai.
+ * Resolve kalau job berhasil, reject dengan error job kalau gagal.
+ * Error tetap dicatat "[QUEUE ERROR]" dan antrean tetap berjalan.
+ */
+export function runInQueue(job: QueueJob): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    addToQueue(async () => {
+      try {
+        await job();
+        resolve();
+      } catch (err) {
+        reject(err);
+        throw err;
+      }
+    });
+  });
 }
