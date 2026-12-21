@@ -3,13 +3,15 @@ import { S_WHATSAPP_NET } from "baileys";
 import type { WASocketInstance } from "../index.js";
 import { isSendAllowed, parseAllowedJids } from "../../whatsapp/sendGuard.js";
 import { parseMessageUpdates, parseSubscribers, tryWithin } from "../../whatsapp/newsletterStats.js";
+import { decodePlaintext } from "../../whatsapp/messagePreview.js";
 
 // Bawaan Baileys menunggu 60 detik; query yang berhasil di staging dijawab sekitar 200 ms
 const QUERY_TIMEOUT_MS = 20_000;
 
 // Statistik channel, hanya membaca (design.md dashboard §13 / P23). Dipanggil cron harian API.
 // GET /api/newsletters/:jid/stats?count=100
-// → { jid, fetchedAt, subscribers, messages: [{ serverId, messageId, timestamp, type, views, reactions }] }
+// → { jid, fetchedAt, subscribers, messages: [{ serverId, messageId, timestamp, type, views, reactions, kind, text }] }
+// kind/text dari <plaintext> (design.md §14 / P24 B); null bila WhatsApp tidak menyertakannya.
 // Di luar production hanya untuk JID di DEV_ALLOWED_JIDS, sama dengan aturan kirim.
 export const createNewsletterRouter = (
   getSock: () => WASocketInstance | null,
@@ -62,7 +64,7 @@ export const createNewsletterRouter = (
       jid,
       fetchedAt: new Date().toISOString(),
       subscribers: metadata.ok ? parseSubscribers(metadata.value) : null,
-      messages: parseMessageUpdates(messages.value as Parameters<typeof parseMessageUpdates>[0]),
+      messages: parseMessageUpdates(messages.value as Parameters<typeof parseMessageUpdates>[0], decodePlaintext),
     });
   });
 

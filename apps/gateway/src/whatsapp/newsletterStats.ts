@@ -1,6 +1,8 @@
 // Statistik channel (newsletter): view & reaction per pesan dari respons mentah query
 // <messages type="jid"> (newsletterFetchMessages bawaan Baileys tidak dijawab WhatsApp).
 // Baileys tidak mengurai isinya, jadi diurai di sini. Bentuk node dicek di staging 2026-12-22.
+// Isi pesan (<plaintext>) didekode lewat parameter decode supaya file ini tetap tanpa Baileys.
+import type { MessageKind, MessagePreview } from "./messagePreview.js";
 
 type Node = {
   tag: string;
@@ -15,6 +17,8 @@ export type NewsletterMessageStats = {
   type: string | null;
   views: number | null;
   reactions: { code: string; count: number }[];
+  kind: MessageKind | null;
+  text: string | null;
 };
 
 const children = (node: Node | undefined): Node[] =>
@@ -35,12 +39,18 @@ function findMessages(node: Node | undefined, out: Node[] = []): Node[] {
   return out;
 }
 
-export function parseMessageUpdates(node: Node | undefined): NewsletterMessageStats[] {
+export function parseMessageUpdates(
+  node: Node | undefined,
+  decode?: (content: Uint8Array | string) => MessagePreview | null,
+): NewsletterMessageStats[] {
   return findMessages(node).map((msg) => {
     const attrs = msg.attrs ?? {};
     const kids = children(msg);
     const viewsNode = kids.find((c) => c.tag === "views_count");
     const reactionsNode = kids.find((c) => c.tag === "reactions");
+    const plaintext = kids.find((c) => c.tag === "plaintext")?.content;
+    const preview =
+      decode && (typeof plaintext === "string" || plaintext instanceof Uint8Array) ? decode(plaintext) : null;
     return {
       serverId: attrs.server_id ?? null,
       messageId: attrs.id ?? null,
@@ -50,6 +60,8 @@ export function parseMessageUpdates(node: Node | undefined): NewsletterMessageSt
       reactions: children(reactionsNode)
         .filter((r) => r.tag === "reaction" && r.attrs?.code)
         .map((r) => ({ code: r.attrs!.code!, count: toInt(r.attrs!.count) ?? 0 })),
+      kind: preview?.kind ?? null,
+      text: preview?.text ?? null,
     };
   });
 }

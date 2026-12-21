@@ -50,9 +50,41 @@ test("parseMessageUpdates membaca view dan reaction per pesan", () => {
         { code: "👍", count: 5 },
         { code: "❤️", count: 2 },
       ],
+      kind: null,
+      text: null,
     },
-    { serverId: "102", messageId: null, timestamp: null, type: null, views: null, reactions: [] },
+    { serverId: "102", messageId: null, timestamp: null, type: null, views: null, reactions: [], kind: null, text: null },
   ]);
+});
+
+test("parseMessageUpdates mendekode <plaintext> lewat decode", () => {
+  const node = {
+    tag: "iq",
+    attrs: {},
+    content: [
+      {
+        tag: "messages",
+        attrs: {},
+        content: [
+          { tag: "message", attrs: { id: "A" }, content: [{ tag: "plaintext", attrs: {}, content: new Uint8Array([1, 2]) }] },
+          { tag: "message", attrs: { id: "B" }, content: [{ tag: "views_count", attrs: { count: "3" } }] },
+        ],
+      },
+    ],
+  };
+  const seen: unknown[] = [];
+  const result = parseMessageUpdates(node as any, (content) => {
+    seen.push(content);
+    return { kind: "image", text: "Poster" };
+  });
+  assert.equal(seen.length, 1, "decode hanya dipanggil untuk pesan yang punya plaintext");
+  assert.deepEqual(
+    result.map((m) => [m.messageId, m.kind, m.text]),
+    [
+      ["A", "image", "Poster"],
+      ["B", null, null],
+    ],
+  );
 });
 
 test("parseMessageUpdates aman untuk node kosong", () => {
