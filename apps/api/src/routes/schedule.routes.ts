@@ -3,6 +3,22 @@ import { cron } from "@elysiajs/cron";
 import { authPlugin } from "../config/firebase/auth-plugin";
 import { scheduleController } from "../controllers/schedule.controller";
 
+const mediaTypeSchema = t.Union([
+  t.Literal("image"),
+  t.Literal("video"),
+  t.Literal("audio"),
+  t.Literal("poll"),
+  t.Literal("none"),
+]);
+
+const pollSchema = t.Nullable(
+  t.Object({
+    question: t.String({ maxLength: 255 }),
+    options: t.Array(t.String({ maxLength: 100 }), { minItems: 2, maxItems: 12 }),
+    multiple: t.Boolean(),
+  }),
+);
+
 export const scheduleRoutes = new Elysia({ prefix: "/api/schedule" })
 
   // 1. SSE Stream Endpoint
@@ -40,10 +56,10 @@ export const scheduleRoutes = new Elysia({ prefix: "/api/schedule" })
   .post("/", scheduleController.createSchedule, {
     body: t.Object({
       channelJid: t.String(),
+      // Boleh kosong untuk polling dan media tanpa keterangan; dicek di validateScheduleContent
       text: t.String(),
-      mediaType: t.Optional(
-        t.Union([t.Literal("image"), t.Literal("video"), t.Literal("none")]),
-      ),
+      mediaType: t.Optional(mediaTypeSchema),
+      poll: t.Optional(pollSchema),
       mediaUrl: t.Optional(t.Nullable(t.String())),
       mediaKey: t.Optional(t.Nullable(t.String())),
       scheduledAt: t.Number(),

@@ -9,6 +9,7 @@ import {
   scheduleAuthor,
   type ScheduleAuthor,
 } from "../lib/permissions";
+import { normalizePoll, validateScheduleContent } from "../lib/postContent";
 
 // 💡 EventEmitter tetap didefinisikan di sini
 export const scheduleEvents = new EventEmitter();
@@ -215,6 +216,7 @@ export const scheduleController = {
               text: data.text,
               mediaUrl: data.mediaUrl,
               mediaType: data.mediaType === "none" ? undefined : data.mediaType,
+              poll: data.mediaType === "poll" ? data.poll : undefined,
             }),
             signal: AbortSignal.timeout(BAILEYS_TIMEOUT_MS),
           });
@@ -359,21 +361,26 @@ export const scheduleController = {
   // -------------------------------------------------------------
   async createSchedule({ body, uid, email, name, picture, set }: any) {
     const input = body as CreateScheduleInput;
-    console.log("input:", input);
 
-    if (!input.channelJid || !input.text || !input.scheduledAt) {
+    if (!input.channelJid || !input.scheduledAt) {
       set.status = 400;
-      return { error: "channelJid, text, dan scheduledAt wajib diisi" };
+      return { error: "channelJid dan scheduledAt wajib diisi" };
+    }
+    const invalid = validateScheduleContent(input);
+    if (invalid) {
+      set.status = 400;
+      return { error: invalid };
     }
 
     const now = Date.now();
     const doc = {
       uid,
       channelJid: input.channelJid,
-      text: input.text,
+      text: input.text || "",
       mediaType: input.mediaType || "none",
-      mediaUrl: input.mediaUrl || null,
-      mediaKey: input.mediaKey || null,
+      mediaUrl: input.mediaType === "poll" ? null : input.mediaUrl || null,
+      mediaKey: input.mediaType === "poll" ? null : input.mediaKey || null,
+      poll: input.mediaType === "poll" && input.poll ? normalizePoll(input.poll) : null,
       scheduledAt: input.scheduledAt,
       status: "pending" as const,
       errorMessage: null,
@@ -445,11 +452,26 @@ export const scheduleController = {
       ...updates
     } = body as Partial<CreateScheduleInput> & Partial<ScheduleAuthor> & { uid?: string };
 
-    if (
-      updates.mediaKey &&
-      current.mediaKey &&
-      updates.mediaKey !== current.mediaKey
-    ) {
+    const merged = { ...current, ...updates };
+    const invalid = validateScheduleContent(merged);
+    if (invalid) {
+      set.status = 400;
+      return { error: invalid };
+    }
+    if (merged.mediaType === "poll") {
+      updates.poll = normalizePoll(merged.poll!);
+      updates.mediaUrl = null;
+      updates.mediaKey = null;
+    } else {
+      updates.poll = null;
+      if (merged.mediaType === "none") {
+        updates.mediaUrl = null;
+        updates.mediaKey = null;
+      }
+    }
+
+    // File lama dihapus kalau diganti, atau kalau jenis postingan pindah ke teks/polling
+    if (current.mediaKey && updates.mediaKey !== undefined && updates.mediaKey !== current.mediaKey) {
       await deleteFromR2(current.mediaKey).catch(() => {});
     }
 
