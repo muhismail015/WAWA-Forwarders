@@ -1,6 +1,6 @@
-// Statistik channel (newsletter): view & reaction per pesan dari respons mentah
-// sock.newsletterFetchMessages(). Baileys tidak mengurai isinya, jadi diurai di sini.
-// Bentuk node masih dugaan; endpoint uji coba ikut mengembalikan data mentahnya.
+// Statistik channel (newsletter): view & reaction per pesan dari respons mentah query
+// <messages type="jid"> (newsletterFetchMessages bawaan Baileys tidak dijawab WhatsApp).
+// Baileys tidak mengurai isinya, jadi diurai di sini. Bentuk node dicek di staging 2026-12-22.
 
 type Node = {
   tag: string;
@@ -54,19 +54,13 @@ export function parseMessageUpdates(node: Node | undefined): NewsletterMessageSt
   });
 }
 
-// Node mentah → JSON yang bisa dibaca (buffer jadi teks UTF-8, dipotong 500 karakter)
-export function nodeToJson(node: Node): unknown {
-  const base = { tag: node.tag, attrs: node.attrs ?? {} };
-  if (Array.isArray(node.content)) {
-    return { ...base, content: node.content.map(nodeToJson) };
-  }
-  if (node.content instanceof Uint8Array) {
-    return { ...base, text: Buffer.from(node.content).toString("utf8").slice(0, 500) };
-  }
-  if (typeof node.content === "string") {
-    return { ...base, text: node.content.slice(0, 500) };
-  }
-  return base;
+// Jumlah pengikut dari newsletterMetadata. newsletterSubscribers bawaan Baileys gagal
+// ("unexpected response structure"), sedangkan metadata memuatnya sebagai string.
+export function parseSubscribers(metadata: unknown): number | null {
+  const raw = (metadata as { thread_metadata?: { subscribers_count?: unknown } } | null)?.thread_metadata
+    ?.subscribers_count;
+  const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isFinite(n) ? n : null;
 }
 
 export type Attempt<T> =

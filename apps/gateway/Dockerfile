@@ -41,6 +41,10 @@ ENV NODE_ENV=production \
     DATA_DIR=/data \
     PORT=3000
 WORKDIR /app
+# ffmpeg: mengubah MP3/M4A/AAC jadi voice note Ogg Opus (src/whatsapp/voiceNote.ts)
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg \
+  && rm -rf /var/lib/apt/lists/*
 COPY --from=deps /app /app
 COPY --from=build /app/apps/gateway/dist /app/apps/gateway/dist
 RUN mkdir -p /data && chown node:node /data

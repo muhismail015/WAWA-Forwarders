@@ -2,11 +2,10 @@ import type { Request, Response } from "express";
 import type { WASocketInstance } from "../index.js";
 import {
   buildPayloads,
-  songLinkError,
   validatePoll,
-  voiceNoteError,
   type PostType,
 } from "./buildPayloads.js";
+import { toVoiceNote } from "../../whatsapp/voiceNote.js";
 
 const ACK_TIMEOUT_MS = 15000;
 const MEDIA_FETCH_TIMEOUT_MS = 30000;
@@ -126,14 +125,6 @@ export const handleSendMessage = (getSock: () => WASocketInstance | null) => {
         }
       }
 
-      if (mediaType === "link") {
-        const invalid = songLinkError(mediaUrl || "");
-        if (invalid) {
-          console.error(`${tag} ❌ Ditolak: ${invalid}`);
-          return res.status(400).json({ error: invalid });
-        }
-      }
-
       let media: { buffer: Buffer; mimetype: string } | undefined;
       if ((mediaType === "image" || mediaType === "video" || mediaType === "audio") && mediaUrl) {
         step = "mengunduh media";
@@ -142,27 +133,28 @@ export const handleSendMessage = (getSock: () => WASocketInstance | null) => {
           `${tag} 🖼️ Media terunduh: ${(media.buffer.length / 1024).toFixed(0)} KB, ${media.mimetype} (${elapsed()})`,
         );
         if (mediaType === "audio") {
-          const invalid = voiceNoteError(media.mimetype);
-          if (invalid) throw new Error(invalid);
+          step = "mengubah audio jadi pesan suara";
+          const original = media.mimetype;
+          media = await toVoiceNote(media);
+          console.log(
+            `${tag} 🎙️ Pesan suara siap: ${original} → Ogg Opus, ${(media.buffer.length / 1024).toFixed(0)} KB (${elapsed()})`,
+          );
         }
       }
 
-      const payloads = buildPayloads({
-        mediaType,
-        text: text || "",
-        media,
-        poll,
-        linkUrl: mediaType === "link" ? mediaUrl : undefined,
-      });
+      const payloads = buildPayloads({ mediaType, text: text || "", media, poll });
 
       if (isNewsletter) acks = collectAcks(sock);
 
-      // Audio + teks pengantar = 2 pesan; hasil yang dikembalikan milik pesan terakhir.
+      // Pesan suara + teks pengantar = 2 pesan; `data` milik pesan terakhir, `messageIds` berisi
+      // semua ID untuk statistik channel (design.md dashboard §13 / P23).
       let result: any;
+      const messageIds: string[] = [];
       for (const [i, payload] of payloads.entries()) {
         step = payloads.length > 1 ? `mengirim ke WhatsApp (pesan ${i + 1}/${payloads.length})` : "mengirim ke WhatsApp";
         result = await sock.sendMessage(channelJid, payload as any);
         const msgId = result?.key?.id;
+        if (msgId) messageIds.push(msgId);
         console.log(`${tag} 📤 Terkirim ke socket, msgId: ${msgId ?? "-"} (${elapsed()})`);
 
         if (acks && msgId) {
@@ -173,7 +165,7 @@ export const handleSendMessage = (getSock: () => WASocketInstance | null) => {
       }
 
       console.log(`${tag} ✅ Berhasil mengirim ke ${channelJid} (${elapsed()})`);
-      return res.json({ status: "success", data: result });
+      return res.json({ status: "success", data: result, messageIds });
     } catch (error: any) {
       console.error(
         `${tag} ❌ Gagal saat ${step} (${elapsed()}): ${error?.message || error}`,

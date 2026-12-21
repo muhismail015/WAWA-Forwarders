@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nodeToJson, parseMessageUpdates, tryWithin } from "./newsletterStats.js";
+import { parseMessageUpdates, parseSubscribers, tryWithin } from "./newsletterStats.js";
 
 // Bentuk dugaan respons <message_updates>; dipastikan lewat uji coba di channel DEV.
 const sample = {
@@ -60,13 +60,12 @@ test("parseMessageUpdates aman untuk node kosong", () => {
   assert.deepEqual(parseMessageUpdates({ tag: "iq", attrs: {} } as any), []);
 });
 
-test("nodeToJson mengubah buffer jadi teks yang bisa dibaca", () => {
-  const json = nodeToJson({
-    tag: "plaintext",
-    attrs: {},
-    content: Buffer.from("Halo channel"),
-  } as any);
-  assert.deepEqual(json, { tag: "plaintext", attrs: {}, text: "Halo channel" });
+test("parseSubscribers membaca thread_metadata.subscribers_count (string dari WhatsApp)", () => {
+  assert.equal(parseSubscribers({ thread_metadata: { subscribers_count: "3" } }), 3);
+  assert.equal(parseSubscribers({ thread_metadata: { subscribers_count: 120 } }), 120);
+  assert.equal(parseSubscribers({ thread_metadata: {} }), null);
+  assert.equal(parseSubscribers({ thread_metadata: { subscribers_count: "abc" } }), null);
+  assert.equal(parseSubscribers(null), null);
 });
 
 test("tryWithin: hasil sukses dicatat ok + durasi", async () => {
