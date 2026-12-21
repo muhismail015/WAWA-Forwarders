@@ -3,6 +3,7 @@ import type makeWASocket from "baileys";
 import { CONFIG } from "../config/index.js";
 import { createMessageRouter } from "./routes/message.router.js";
 import { webhookEduwisata } from "./routes/webhook.router.js";
+import { requireGatewayToken } from "./auth.js";
 
 // Tipe penampung instance socket agar tidak error
 export type WASocketInstance = ReturnType<typeof makeWASocket>;
@@ -62,6 +63,15 @@ export function startApiServer() {
       timestamp: new Date().toISOString(),
     });
   });
+
+  // Semua /api/* butuh token (kecuali GATEWAY_API_TOKEN kosong). /health tetap terbuka.
+  const token = process.env.GATEWAY_API_TOKEN;
+  if (!token?.trim()) {
+    console.warn(
+      "⚠️ GATEWAY_API_TOKEN kosong: endpoint /api/* gateway TANPA autentikasi. Isi env ini di gateway dan api.",
+    );
+  }
+  app.use("/api", requireGatewayToken(token));
 
   // Mount API Routers
   app.use("/api/messages", createMessageRouter(getSock));

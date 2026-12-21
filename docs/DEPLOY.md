@@ -123,7 +123,11 @@ Push image ke GHCR memakai `GITHUB_TOKEN` bawaan, jadi tidak perlu secret tambah
 ## Production (nanti)
 
 - Service `wa-gateway-prod` dan `wa-api-prod` dibuat seperti staging, dengan image **`:latest`**, `APP_ENV=production`, JID prod, tanpa `DEV_ALLOWED_JIDS`, `SCHEDULE_COLLECTION=schedules`, volume `wa-gateway-prod-data`. Application ID → `DOKPLOY_GATEWAY_PROD_APP_ID` / `DOKPLOY_API_PROD_APP_ID`.
-- Gateway prod butuh domain hanya kalau webhook Google Sheets (`POST /api/webhook/sheets`, eduwisata) dipakai. Endpoint ini tanpa autentikasi, jadi batasi aksesnya.
+- Gateway prod butuh domain hanya kalau webhook Google Sheets (`POST /api/webhook/sheets`, eduwisata) dipakai. Semua `/api/*` gateway butuh `Authorization: Bearer <GATEWAY_API_TOKEN>`, jadi Apps Script webhook harus ikut mengirim header itu (`UrlFetchApp.fetch(url, { method: "post", headers: { Authorization: "Bearer " + TOKEN } })`).
+- **Checklist sebelum production / sebelum repo public** (ditunda, jangan lupa):
+  - Rotasi key service account Google Sheets lalu hapus file JSON lama dari riwayat git (lihat [SECURITY-ROTATION.md](SECURITY-ROTATION.md)).
+  - `GATEWAY_API_TOKEN` prod berbeda dari staging, diisi di `wa-gateway-prod` dan `wa-api-prod`.
+  - Pindahkan custom domain `scheduler.mismail.my.id` dari worker lama ke `wawa-scheduler-dashboard-new`.
 - **Memindahkan sesi production yang sudah ada** (tidak perlu login ulang, whitelist tetap). Lakukan di server Dokploy **sebelum** deploy pertama `wa-gateway-prod`:
   ```bash
   # Matikan gateway lama dulu (1 nomor = 1 instance). Salin session.db (+ -wal/-shm kalau ada).
