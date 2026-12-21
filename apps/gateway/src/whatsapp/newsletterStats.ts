@@ -68,3 +68,29 @@ export function nodeToJson(node: Node): unknown {
   }
   return base;
 }
+
+export type Attempt<T> =
+  | { ok: true; ms: number; value: T }
+  | { ok: false; ms: number; error: string };
+
+// Jalankan satu query dengan batas waktu sendiri. Tidak pernah melempar, supaya beberapa
+// varian query bisa dicoba bersamaan dan hasil masing-masing tetap terlihat.
+export async function tryWithin<T>(work: Promise<T>, timeoutMs: number): Promise<Attempt<T>> {
+  const started = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<Attempt<T>>((resolve) => {
+    timer = setTimeout(
+      () => resolve({ ok: false, ms: Date.now() - started, error: `tidak dijawab dalam ${timeoutMs} ms` }),
+      timeoutMs,
+    );
+  });
+  const settled = work.then(
+    (value): Attempt<T> => ({ ok: true, ms: Date.now() - started, value }),
+    (e: unknown): Attempt<T> => ({ ok: false, ms: Date.now() - started, error: e instanceof Error ? e.message : String(e) }),
+  );
+  try {
+    return await Promise.race([settled, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
