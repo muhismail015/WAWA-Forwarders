@@ -100,11 +100,11 @@ src/
 | `GET /api/info` | Publik, versi API |
 | `GET /api/schedule/stream?token=` | SSE, token diverifikasi manual |
 | `GET/POST /api/schedule`, `GET/PUT/DELETE /api/schedule/:id`, `POST /api/schedule/:id/cancel` | CRUD jadwal. `PUT` hanya untuk status `pending`/`failed` |
-| `POST /api/upload` (multipart `file`), `POST /api/upload/url` | Upload ke R2. MIME yang diizinkan: jpeg, png, webp, mp4. Maks 50 MB |
+| `POST /api/upload` (multipart `file`), `POST /api/upload/url` | Upload ke R2. MIME yang diizinkan: jpeg, png, webp, mp4 (maks 50 MB), audio mpeg/mp4/ogg/aac (maks 16 MB) |
 | `GET /api/whitelist/check` | Cek apakah email user boleh masuk |
 | `GET/POST /api/whitelist`, `DELETE /api/whitelist/:id` | Kelola whitelist |
 
-**API → Baileys**: `POST {BAILEYS_API_URL}/api/messages/send` dengan body `{ scheduleId, channelJid, text, mediaUrl, mediaType }`. Baileys membalas `{ status: "success", data }` atau `{ error }` dengan HTTP 4xx/5xx. Endpoint ini tanpa autentikasi dan baru `listen` setelah socket WhatsApp `open` pertama kali.
+**API → Baileys**: `POST {BAILEYS_API_URL}/api/messages/send` dengan body `{ scheduleId, channelJid, text, mediaUrl, mediaType, poll }` (`mediaType`: image, video, audio, poll; `poll`: `{ question, options[], multiple }`). Baileys membalas `{ status: "success", data }` atau `{ error }` dengan HTTP 4xx/5xx. Endpoint ini tanpa autentikasi dan baru `listen` setelah socket WhatsApp `open` pertama kali.
 
 ## Hal yang perlu diwaspadai
 

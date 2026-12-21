@@ -3,7 +3,13 @@ import CHANNELS from "@/utils/constants/channels";
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:6100";
 
-export type MediaType = "none" | "image" | "video";
+export type MediaType = "none" | "image" | "video" | "poll" | "audio";
+
+export interface PollData {
+  question: string;
+  options: string[];
+  multiple: boolean;
+}
 export type ScheduleStatus =
   | "pending"
   | "processing"
@@ -18,6 +24,7 @@ export interface ScheduleItem {
   mediaType: MediaType;
   mediaUrl?: string;
   mediaKey?: string;
+  poll?: PollData | null;
   scheduledAt: number;
   status: ScheduleStatus;
   uid?: string;
@@ -43,8 +50,10 @@ export const STATUS_LABEL: Record<
 
 export const MEDIA_LABEL: Record<MediaType, string> = {
   none: "Teks",
-  image: "Gambar",
+  image: "Foto",
   video: "Video",
+  poll: "Polling",
+  audio: "Audio",
 };
 
 export const channelName = (jid: string) =>
@@ -96,9 +105,4 @@ export const describeRelative =(target: number, now: number) => {
 // Batas tunggu request data ke API. Tanpa ini, API yang menggantung membuat skeleton tampil selamanya.
 export const FETCH_TIMEOUT_MS = 20000;
 
-export function describeFetchError(err: unknown): string {
-  if (err instanceof DOMException && err.name === "TimeoutError") {
-    return "Server tidak merespons dalam 20 detik";
-  }
-  return err instanceof Error ? err.message : "Terjadi kesalahan";
-}
+export { describeFetchError } from "@/lib/httpError";

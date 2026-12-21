@@ -76,12 +76,7 @@ export function StatusBadge({ status }: { status: ScheduleStatus }) {
   );
 }
 
-export const primaryButton =
-  "inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-on-accent transition hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-muted aria-busy:cursor-wait aria-busy:bg-accent aria-busy:text-on-accent aria-busy:opacity-85";
-
-// Tombol kecil di baris daftar (Edit, Hapus, Kirim ulang).
-export const rowButton =
-  "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60 aria-busy:cursor-wait";
+export { primaryButton, outlineButton, rowButton } from "@/components/buttonStyles";
 
 export const inputClass =
   "w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30 disabled:bg-surface-muted disabled:text-muted";

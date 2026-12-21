@@ -9,7 +9,7 @@ const inter = Inter({ subsets: ["latin"] });
 export const metadata: Metadata = {
   title: "WAWA Scheduler",
   description:
-    "Jadwalkan postingan teks, gambar, dan video ke saluran WhatsApp Indah Berbagi Foundation.",
+    "Jadwalkan postingan teks, foto, video, polling, dan audio ke saluran WhatsApp Indah Berbagi Foundation.",
 };
 
 export default function RootLayout({
@@ -21,6 +21,8 @@ export default function RootLayout({
     // Skrip <head> memasang kelas "dark" dan data-sidebar sebelum hidrasi.
     <html lang="id" suppressHydrationWarning>
       <head>
+        {/* Ekstensi Dark Reader: halaman ini sudah punya mode gelap, jangan ditimpa */}
+        <meta name="darkreader-lock" />
         <script dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
       </head>
       <body

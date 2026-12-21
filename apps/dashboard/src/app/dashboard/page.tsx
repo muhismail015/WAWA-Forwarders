@@ -14,8 +14,11 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useSchedules } from "@/hooks/useSchedules";
 import { authorOf, type Author } from "@/lib/authors";
+import { BACK, FRONT } from "@/components/logo";
+import { lastPosted, postSummary } from "@/lib/postContent";
 import {
   MEDIA_LABEL,
+  type ScheduleItem,
   channelName,
   describeRelative,
   formatDateTime,
@@ -81,6 +84,48 @@ function QueueSkeleton() {
         ))}
       </ul>
     </LoadingRegion>
+  );
+}
+
+// Antrean kosong: dua gelembung logo dalam versi "belum terisi" (garis putus-putus),
+// ajakan membuat jadwal, dan satu baris kecil postingan terakhir yang terkirim.
+function EmptyQueue({ last, uid }: { last: ScheduleItem | null; uid?: string | undefined }) {
+  return (
+    <div className="flex flex-col items-center px-4 py-10 text-center sm:px-6">
+      <svg width="72" height="72" viewBox="0 0 48 48" aria-hidden="true" className="mb-4">
+        <path
+          d={BACK}
+          className="fill-none stroke-slate-400 dark:stroke-slate-500"
+          strokeWidth="1.25"
+          strokeDasharray="2.5 2"
+        />
+        <path
+          d={FRONT}
+          className="fill-emerald-50 stroke-emerald-400 dark:fill-emerald-950/60 dark:stroke-emerald-600"
+          strokeWidth="1.25"
+        />
+        {[14.5, 19, 23.5].map((cx) => (
+          <circle key={cx} cx={cx} cy="18.5" r="1.4" className="fill-emerald-400 dark:fill-emerald-500" />
+        ))}
+      </svg>
+      <p className="text-base font-semibold text-fg">Antrean sedang kosong</p>
+      <p className="mt-1 max-w-sm text-sm text-fg-soft">
+        Belum ada postingan yang menunggu dikirim ke saluran. Jadwal yang Anda
+        buat akan muncul di sini.
+      </p>
+      <Link href="/dashboard/schedule" className={`${primaryButton} mt-5`}>
+        <PlusIcon className="h-4 w-4" />
+        Buat jadwal
+      </Link>
+      {last && (
+        <p className="mt-6 max-w-full truncate text-xs text-muted">
+          Terakhir terkirim{" "}
+          <span className="text-fg-soft">“{postSummary(last)}”</span> ·{" "}
+          {formatDateTime(last.updatedAt ?? last.scheduledAt)} ·{" "}
+          {authorOf(last, uid).name}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -212,17 +257,7 @@ export default function OverviewDashboardPage() {
               Antrean belum bisa dimuat.
             </p>
           ) : !nextUp ? (
-            <div className="px-4 py-10 text-center sm:px-6">
-              <p className="text-sm text-fg-soft">
-                Tidak ada jadwal yang menunggu dikirim.
-              </p>
-              <Link
-                href="/dashboard/schedule"
-                className="mt-2 inline-block text-sm font-medium text-accent-fg hover:underline"
-              >
-                Buat jadwal baru
-              </Link>
-            </div>
+            <EmptyQueue last={lastPosted(schedules)} uid={user?.uid} />
           ) : (
             <>
               {/* Jadwal terdekat */}
@@ -251,7 +286,7 @@ export default function OverviewDashboardPage() {
                     <AuthorChip author={authorOf(nextUp, user?.uid)} size={24} />
                   </p>
                   <p className="line-clamp-4 whitespace-pre-line text-sm text-fg">
-                    {nextUp.text}
+                    {postSummary(nextUp)}
                   </p>
                   <p className="mt-2 text-xs text-muted">
                     {channelName(nextUp.channelJid)} ·{" "}
@@ -282,7 +317,7 @@ export default function OverviewDashboardPage() {
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm text-fg">
-                            {item.text}
+                            {postSummary(item)}
                           </p>
                           <p className="truncate text-xs text-muted">
                             {authorOf(item, user?.uid).name} ·{" "}
@@ -387,7 +422,7 @@ export default function OverviewDashboardPage() {
                     <AuthorChip author={authorOf(item, user?.uid)} />
                   </p>
                   <p className="mt-1 truncate text-sm font-medium text-fg">
-                    {item.text}
+                    {postSummary(item)}
                   </p>
                   <p className="mt-0.5 text-xs text-muted">
                     {formatDateTime(item.scheduledAt)} ·{" "}

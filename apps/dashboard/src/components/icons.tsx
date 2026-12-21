@@ -143,3 +143,47 @@ export const CoffeeIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M8 3c0 1.2 1 1.8 1 3M12 3c0 1.2 1 1.8 1 3" />
   </Icon>
 );
+
+// Ikon jenis postingan (P20)
+export const TextIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M4 6h16M4 12h16M4 18h10" />
+  </Icon>
+);
+
+export const ImageIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <circle cx="9" cy="9.5" r="1.75" />
+    <path d="m21 16-5-5-9 9" />
+  </Icon>
+);
+
+export const VideoIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <rect x="3" y="5" width="13" height="14" rx="2" />
+    <path d="m16 10 5-3v10l-5-3" />
+  </Icon>
+);
+
+export const PollIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M4 6h9M4 12h16M4 18h6" />
+    <circle cx="17" cy="6" r="1.5" />
+    <circle cx="13" cy="18" r="1.5" />
+  </Icon>
+);
+
+export const AudioIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M9 18V5l11-2v13" />
+    <circle cx="6" cy="18" r="3" />
+    <circle cx="17" cy="16" r="3" />
+  </Icon>
+);
+
+export const CheckIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </Icon>
+);

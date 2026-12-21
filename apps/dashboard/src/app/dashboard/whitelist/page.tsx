@@ -22,6 +22,7 @@ import {
   FETCH_TIMEOUT_MS,
   describeFetchError,
 } from "@/lib/schedules";
+import { errorFromResponse } from "@/lib/httpError";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface WhitelistItem {
@@ -57,7 +58,7 @@ export default function WhitelistPage() {
         headers: { Authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await errorFromResponse(res);
       setWhitelist((await res.json()) as WhitelistItem[]);
       setFetchError(null);
     } catch (error) {
@@ -111,10 +112,7 @@ export default function WhitelistPage() {
         }),
       });
 
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || `HTTP ${res.status}`);
-      }
+      if (!res.ok) throw await errorFromResponse(res);
 
       show({ type: "success", text: `${email} sekarang bisa masuk.` });
       setNewEmail("");
@@ -122,7 +120,7 @@ export default function WhitelistPage() {
     } catch (error: unknown) {
       show({
         type: "error",
-        text: `Gagal menambahkan: ${(error as Error).message}`,
+        text: `Gagal menambahkan: ${describeFetchError(error)}`,
       });
     } finally {
       setSaving(false);
@@ -146,14 +144,14 @@ export default function WhitelistPage() {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await errorFromResponse(res);
       show({ type: "success", text: `${item.email} dihapus dari whitelist.` });
       void fetchWhitelist();
     } catch (error) {
       console.error("Gagal menghapus email:", error);
       show({
         type: "error",
-        text: `Gagal menghapus: ${(error as Error).message}`,
+        text: `Gagal menghapus: ${describeFetchError(error)}`,
       });
     } finally {
       setDeletingId(null);

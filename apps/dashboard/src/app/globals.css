@@ -4,8 +4,11 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* Token warna semantik. Nilai: apps/dashboard/design.md §7.B (kontras teks ≥ 4.5:1). */
+/* "only light": dashboard punya mode gelap sendiri, jadi browser yang memaksa tema gelap
+   (Chrome/Edge Auto Dark Mode, Samsung Internet, Opera) tidak boleh menggelapkan mode terang.
+   Tanpa "only", Chrome menimpa warna halaman dengan abu-abu gelapnya sendiri. */
 :root {
-  color-scheme: light;
+  color-scheme: only light;
   --page: #f8fafc;
   --surface: #ffffff;
   --surface-muted: #f1f5f9;

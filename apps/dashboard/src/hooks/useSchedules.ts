@@ -7,6 +7,7 @@ import {
   describeFetchError,
   type ScheduleItem,
 } from "@/lib/schedules";
+import { errorFromResponse } from "@/lib/httpError";
 import { EventSourcePolyfill } from "event-source-polyfill";
 import { useCallback, useEffect, useState } from "react";
 
@@ -27,12 +28,7 @@ export function useSchedules() {
         headers: { Authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(
-          (errorData as { error?: string }).error || `HTTP ${res.status}`,
-        );
-      }
+      if (!res.ok) throw await errorFromResponse(res);
       setSchedules((await res.json()) as ScheduleItem[]);
       setError(null);
     } catch (err) {

@@ -553,3 +553,116 @@ Setiap staf hanya melihat jadwal buatannya sendiri (`GET /api/schedule` memfilte
 
 - Sebelum deploy api baru, dashboard baru tetap jalan (api lama hanya mengirim jadwal milik sendiri).
 - Staf bisa membaca isi semua jadwal tim. Ini memang tujuannya; hak ubah tetap dibatasi.
+
+## 10. Usulan P20: Jenis postingan polling & audio, halaman Jadwal dua kolom, statistik channel (2026-12-21)
+
+**Status: A, B, D, E disetujui dan diterapkan (2026-12-21). C menunggu hasil uji coba endpoint statistik di staging.**
+
+### A. Jenis postingan baru
+
+Hasil cek Baileys 7.2.4:
+
+| Jenis | Dukungan | Catatan |
+|---|---|---|
+| Polling | Ya (`poll: { name, values, selectableCount }`) | 2–12 opsi, satu atau banyak pilihan |
+| Audio/musik | Ya (`audio`, mp3/m4a/ogg) | WhatsApp tidak punya caption untuk audio; teks opsional dikirim sebagai pesan terpisah sebelum audio |
+| Kuis | Tidak | Tidak ada di proto Baileys |
+| Pertanyaan channel | Tidak | Tidak ada di proto Baileys |
+
+Perubahan lintas service:
+- Dashboard: `mediaType` bertambah `poll` dan `audio`; field `poll: { question, options[], multiple }`.
+- API: validasi body baru; upload R2 menerima `audio/mpeg`, `audio/mp4`, `audio/ogg` (maks 16 MB).
+- Gateway `POST /api/messages/send`: cabang `poll` → `sendMessage(jid, { poll })` (`selectableCount` 1 = satu pilihan, 0 = bebas), `audio` → berkas diunduh dulu (content-type harus `audio/*`) lalu `sendMessage(jid, { audio: buffer, mimetype, ptt: false })`. Teks pengantar audio dikirim lebih dulu sebagai pesan terpisah; tiap pesan menunggu ack server. Tetap lewat sendGuard. Logika isi pesan di `apps/gateway/src/api/controllers/buildPayloads.ts` (ada test).
+- API: validasi isi di `apps/api/src/lib/postContent.ts` (ada test). Polling: pertanyaan maks 255 karakter, opsi maks 100 karakter, 2–12 opsi, tidak boleh kosong/dobel. Foto/video/audio wajib file, keterangan opsional. `audio/x-m4a` disamakan dengan `audio/mp4`.
+
+### B. Halaman Jadwal dua kolom (desktop ≥ `lg`)
+
+```
+┌ Jadwal baru (5/12, sticky) ─┐ ┌ Daftar jadwal (7/12, scroll sendiri) ┐
+│ Jenis postingan              │ │ [Semua staf | Punya saya]            │
+│ ┌──────┐┌──────┐┌──────┐     │ │ Semua 12  Menunggu 3  Gagal 1 ...    │
+│ │  Aa  ││  ▣   ││  ▶   │     │ │ (B) Budi · 21 Des 09.00   Menunggu   │
+│ │ Teks ││ Foto ││Video │     │ │     Isi postingan...                 │
+│ └──────┘└──────┘└──────┘     │ │ (A) Anda · 20 Des 15.00   Terkirim   │
+│ ┌──────┐┌──────┐             │ │     ...                              │
+│ │  ☰   ││  ♪   │             │ │                                      │
+│ │Polling││Audio│             │ │                                      │
+│ └──────┘└──────┘             │ │                                      │
+│ Saluran · Waktu · isi sesuai │ │                                      │
+│ jenis · [Simpan jadwal]      │ │                                      │
+└──────────────────────────────┘ └──────────────────────────────────────┘
+```
+- HP/tablet: satu kolom, form di atas seperti sekarang.
+- Pilihan jenis: kartu ikon + nama + petunjuk satu baris ("Foto dengan caption", "Pilihan untuk pengikut", "Lagu atau voice note"), `role="radiogroup"`, terpilih = garis `accent` + tanda centang. Menggantikan tombol teks yang sekarang.
+- Field berubah per jenis: Polling = pertanyaan + daftar opsi (tambah/hapus, min 2, maks 12) + sakelar "Boleh pilih lebih dari satu". Audio = unggah berkas + teks pengantar opsional.
+
+### C. Statistik channel di Ringkasan (setelah uji coba berhasil)
+
+- Cron api 03.00 WIB memanggil `GET {gateway}/api/newsletters/:jid/stats` untuk tiap saluran di `NEXT_PUBLIC_CHANNELS`, menyimpan snapshot harian per pesan (view, reaction per emoji) dan jumlah pengikut ke Firestore (`channel_stats_dev` di staging).
+- Ringkasan: kartu "Statistik saluran" berisi grafik garis pengikut & total view per hari, grafik batang reaction per hari, dan daftar 5 postingan dengan kenaikan view terbesar (klik → riwayat harian postingan itu).
+- Grafik digambar dengan SVG sendiri (tanpa dependency baru), mengikuti token warna dan mode gelap.
+- Bergantung pada hasil uji coba: bentuk data mentah, dan apakah pesan channel bisa dicocokkan ke jadwal (ID pengirim vs `server_id`).
+
+### D. Antrean kirim kosong (Ringkasan)
+
+Disetujui opsi 1: ilustrasi dua gelembung logo versi "belum terisi" (gelembung belakang garis putus-putus, gelembung depan hijau muda dengan tiga titik), judul "Antrean sedang kosong", satu kalimat, tombol "Buat jadwal", lalu satu baris kecil "Terakhir terkirim “…” · waktu · pembuat" bila ada jadwal terkirim. Ilustrasi diam (tanpa animasi) dan `aria-hidden`.
+
+### E. Halaman 404
+
+`src/app/not-found.tsx`: latar gradien hijau + `HeroBubbles` yang sama dengan hero login (tombol jeda tetap ada, diam saat reduced motion), panel tengah `bg-surface/90` + `backdrop-blur-sm` (satu-satunya elemen blur), logo, angka 404, judul, penjelasan, tombol "Kembali ke dashboard" (`/`, diarahkan ke Ringkasan atau login sesuai sesi) dan tautan "Buka Jadwal Postingan".
+
+## 11. Usulan P21: Form Jadwal lebih lebar, daftar ringkas, tombol 404, halaman error (2026-12-21)
+
+Status: A, B, C disetujui dan diterapkan (2026-12-21). Catatan penerapan:
+- Kelas tombol dipindah ke `src/components/buttonStyles.ts` (tanpa `"use client"`). Sebelumnya 404 (server component) mengimpor `primaryButton` dari `ui.tsx` yang bertanda `"use client"`; impor non-komponen dari modul client ke server tidak menghasilkan string, jadi tombolnya berisiko tampil tanpa gaya.
+- 401 tidak diberi tombol "Masuk lagi" terpisah; pesannya "Sesi Anda berakhir. Keluar lalu masuk lagi." Token Firebase diperbarui otomatis, jadi 401 jarang muncul.
+- Error halaman memakai `unstable_retry()` (API Next 16), bukan `reset()`.
+- Browser yang memaksa tema gelap (Chrome/Edge Auto Dark Mode, Samsung Internet, Opera) dulu menggelapkan mode terang karena `:root` hanya menyatakan `color-scheme: light`. Sekarang `color-scheme: only light` (mode gelap tetap `dark`), ditambah `<meta name="darkreader-lock">` untuk ekstensi Dark Reader. Diuji dengan Chrome headless `--enable-features=WebContentsForceDark`: mode terang tetap terang, mode gelap memakai palet sendiri.
+
+### A. Halaman Jadwal: form besar, daftar kecil
+
+```
+┌ Jadwal baru (8/12) ──────────────────────┐ ┌ Daftar (4/12, sticky) ┐
+│ Jenis postingan                          │ │ [Semua staf|Punya saya]│
+│ [Teks] [Foto] [Video] [Polling] [Audio]  │ │ Semua 14 · Menunggu 0 │
+│ Saluran tujuan      │ Waktu kirim        │ │ (M) muhismail  Terkirim│
+│ Isi pesan ...                            │ │     tes                │
+│                                          │ │     21 Des 13.29 · Foto│
+│ [Simpan jadwal]                          │ │ ... (7 baris)          │
+└──────────────────────────────────────────┘ │ [Tampilkan 7 lagi (7)] │
+                                             └────────────────────────┘
+```
+- Lebar: `lg` form 8/12 (67%), daftar 4/12 (33%). Layar `2xl` (≥ 1536 px) form 9/12, daftar 3/12 (25%). Di bawah 33% pada layar 1366 px kolom daftar tinggal sekitar 280 px, terlalu sempit untuk nama + status + tombol.
+- Form tidak lagi sticky dan tidak punya scrollbar sendiri (scrollbar ganda di tangkapan layar hilang). Saluran dan Waktu kembali berdampingan, kartu jenis postingan jadi 5 sejajar.
+- Daftar: sticky di `top-20`, tinggi maks `100dvh - 6rem`, isinya scroll di dalam kartu. Baris dipadatkan untuk kolom sempit: nama + status di baris 1, ringkasan isi maks 2 baris, waktu · saluran · jenis, lalu tombol aksi.
+- Tampil 7 jadwal dulu, di bawahnya tombol "Tampilkan 7 lagi (sisa N)". Ganti tab/filter mengembalikan ke 7. Angka di filter tetap total sebenarnya.
+- Alasan "tampilkan lagi" dan bukan nomor halaman: daftar diurutkan dari yang terbaru dan yang dicari hampir selalu di atas; nomor halaman makan tempat di kolom sempit; semua data sudah dimuat sekali, jadi tidak perlu ubah API.
+- HP: satu kolom seperti sekarang (form di atas), daftar juga 7 + "Tampilkan 7 lagi".
+
+### B. Tombol di halaman 404
+
+- "Kembali ke dashboard" tetap tombol hijau penuh, ditambah ikon rumah.
+- "Buka Jadwal Postingan" dari tautan teks jadi tombol garis (border + teks hijau), tinggi 44 px. Desktop berdampingan, HP bertumpuk.
+
+### C. Halaman error
+
+Komponen bersama `StatusScreen` (latar hijau + gelembung + panel 90%, sama dengan 404) dipakai oleh:
+- `app/error.tsx`: error di halaman mana pun. Kode "500", "Terjadi kesalahan", tombol "Coba lagi" (memanggil `reset()`) dan "Kembali ke dashboard". Bila ada `error.digest`, tampil kecil "Kode error: …" supaya bisa dicocokkan dengan log Cloudflare. Bila `navigator.onLine` false, teksnya jadi "Koneksi internet terputus".
+- `app/dashboard/error.tsx`: error di dalam dashboard tampil di area konten saja, sidebar tetap ada, jadi pengguna bisa pindah halaman.
+- `app/global-error.tsx`: cadangan bila layout utama sendiri rusak. HTML minimal dengan gaya sendiri, tanpa bergantung pada font atau tema.
+
+Pesan error API (sekarang masih "HTTP 500" mentah) diseragamkan lewat `src/lib/httpError.ts` (ada test):
+
+| Status | Pesan |
+|---|---|
+| 400, 422 | pesan dari server (sudah bahasa Indonesia) |
+| 401 | Sesi berakhir. Silakan masuk lagi. (+ tombol "Masuk lagi") |
+| 403 | Anda tidak punya izin untuk tindakan ini. |
+| 404 | Data tidak ditemukan, mungkin sudah dihapus. |
+| 413 | Berkas terlalu besar. |
+| 429 | Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi. |
+| 500 | Server sedang bermasalah. Coba lagi beberapa saat. |
+| 502, 503, 504 | Server API sedang tidak bisa dihubungi atau sedang dimulai ulang. Coba lagi sebentar. |
+| timeout / jaringan | Tidak ada koneksi ke server. Periksa internet Anda. |
+
+Di luar jangkauan: error yang terjadi di Cloudflare sebelum sampai ke worker (mis. 1101, 522) memakai halaman Cloudflare sendiri; halaman kustomnya butuh paket Cloudflare berbayar. Halaman `unauthorized`/`forbidden` bawaan Next masih eksperimental, jadi 401/403 tetap ditangani lewat pengalihan ke login dan pesan di atas.

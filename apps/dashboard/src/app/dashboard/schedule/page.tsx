@@ -29,15 +29,39 @@ import {
   describeRelative,
   formatDateTime,
   type MediaType,
+  type PollData,
   type ScheduleItem,
 } from "@/lib/schedules";
+import { pollDraftError, postSummary } from "@/lib/postContent";
+import {
+  apiErrorMessage,
+  describeFetchError,
+  errorFromResponse,
+} from "@/lib/httpError";
+import { PostTypePicker } from "@/components/schedule/PostTypePicker";
+import { PollFields, emptyPoll } from "@/components/schedule/PollFields";
 
-// Sama dengan validasi di API (src/storage/media.ts dan batas t.File 50m)
-const ALLOWED_MIME: Record<Exclude<MediaType, "none">, string[]> = {
+type FileMediaType = "image" | "video" | "audio";
+const isFileMedia = (type: MediaType): type is FileMediaType =>
+  type === "image" || type === "video" || type === "audio";
+
+// Sama dengan validasi di API (apps/api/src/storage/media.ts dan lib/postContent.ts)
+const ALLOWED_MIME: Record<FileMediaType, string[]> = {
   image: ["image/jpeg", "image/png", "image/webp"],
   video: ["video/mp4"],
+  // Windows/Chrome melaporkan m4a sebagai audio/x-m4a; API menyamakannya dengan audio/mp4
+  audio: ["audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/ogg", "audio/aac"],
 };
-const MAX_FILE_SIZE = 50 * 1024 * 1024;
+const MAX_FILE_SIZE: Record<FileMediaType, number> = {
+  image: 50 * 1024 * 1024,
+  video: 50 * 1024 * 1024,
+  audio: 16 * 1024 * 1024,
+};
+const MEDIA_COPY: Record<FileMediaType, { noun: string; formats: string; placeholder: string }> = {
+  image: { noun: "gambar", formats: "JPG, PNG, WEBP", placeholder: "https://contoh.com/gambar.jpg" },
+  video: { noun: "video", formats: "MP4", placeholder: "https://contoh.com/video.mp4" },
+  audio: { noun: "audio", formats: "MP3, M4A, OGG, AAC", placeholder: "https://contoh.com/kajian.mp3" },
+};
 // Batas caption media di WhatsApp
 const CAPTION_LIMIT = 1024;
 
@@ -51,6 +75,9 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "failed", label: "Gagal" },
   { key: "posted", label: "Terkirim" },
 ];
+
+// Daftar dimuat sekaligus dari API; yang tampil dibatasi agar kolom tidak memanjang
+const LIST_PAGE_SIZE = 7;
 
 const matchesFilter = (item: ScheduleItem, filter: Filter) =>
   filter === "all" ||
@@ -90,6 +117,8 @@ export default function SchedulePage() {
   const [expandedErrorId, setExpandedErrorId] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [ownerFilter, setOwnerFilter] = useState<OwnerFilter>("everyone");
+  // Jumlah baris daftar yang tampil; kembali ke LIST_PAGE_SIZE tiap ganti filter
+  const [shownCount, setShownCount] = useState(LIST_PAGE_SIZE);
   const [now, setNow] = useState(() => Date.now());
   const formRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -105,6 +134,8 @@ export default function SchedulePage() {
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [scheduledDate, setScheduledDate] = useState("");
+  const [poll, setPoll] = useState<PollData>(emptyPoll);
+  const [pollError, setPollError] = useState<string | null>(null);
 
   // Preview lokal file yang dipilih. Dibuat di handler (bukan effect/memo) agar
   // tidak ikut ter-revoke oleh double-invoke StrictMode; di-revoke saat diganti/unmount.
@@ -159,6 +190,8 @@ export default function SchedulePage() {
     () => ownerSchedules.filter((s) => matchesFilter(s, filter)),
     [ownerSchedules, filter],
   );
+  const shownSchedules = visibleSchedules.slice(0, shownCount);
+  const hiddenCount = visibleSchedules.length - shownSchedules.length;
 
   const clearMedia = () => {
     replaceFilePreview(null);
@@ -174,28 +207,29 @@ export default function SchedulePage() {
     setScheduledDate("");
     setMediaType("none");
     setUploadSource("file");
+    setPoll(emptyPoll());
+    setPollError(null);
     clearMedia();
   };
 
   const changeMediaType = (type: MediaType) => {
     if (type === mediaType) return;
     setMediaType(type);
+    setPollError(null);
     clearMedia();
   };
 
   const pickFile = (file: File | undefined) => {
-    if (!file || mediaType === "none") return;
+    if (!file || !isFileMedia(mediaType)) return;
     if (!ALLOWED_MIME[mediaType].includes(file.type)) {
       setMediaError(
-        mediaType === "image"
-          ? "Format gambar harus JPG, PNG, atau WEBP."
-          : "Format video harus MP4.",
+        `Format ${MEDIA_COPY[mediaType].noun} harus ${MEDIA_COPY[mediaType].formats}.`,
       );
       return;
     }
-    if (file.size > MAX_FILE_SIZE) {
+    if (file.size > MAX_FILE_SIZE[mediaType]) {
       setMediaError(
-        `Ukuran file ${formatSize(file.size)}, maksimal ${formatSize(MAX_FILE_SIZE)}.`,
+        `Ukuran file ${formatSize(file.size)}, maksimal ${formatSize(MAX_FILE_SIZE[mediaType])}.`,
       );
       return;
     }
@@ -238,8 +272,11 @@ export default function SchedulePage() {
         mediaKey?: string;
         error?: string;
       };
-      if (!res.ok || !data.mediaUrl || !data.mediaKey) {
-        throw new Error(data.error || "Gagal mengunggah media");
+      if (!res.ok) {
+        throw new Error(apiErrorMessage(res.status, data.error));
+      }
+      if (!data.mediaUrl || !data.mediaKey) {
+        throw new Error("Gagal mengunggah media");
       }
       return { url: data.mediaUrl, key: data.mediaKey };
     } finally {
@@ -252,16 +289,17 @@ export default function SchedulePage() {
     if (!user || !scheduledDate) return;
 
     const hasStoredMedia = Boolean(mediaKey && mediaUrl);
-    if (
-      mediaType !== "none" &&
-      !selectedFile &&
-      !hasStoredMedia &&
-      !mediaUrl.trim()
-    ) {
+    const withFile = isFileMedia(mediaType);
+    if (withFile && !selectedFile && !hasStoredMedia && !mediaUrl.trim()) {
       setMediaError(
-        `Pilih ${mediaType === "image" ? "gambar" : "video"} dulu, atau ganti tipe ke Teks.`,
+        `Pilih ${MEDIA_COPY[mediaType].noun} dulu, atau ganti jenis ke Teks.`,
       );
       return;
+    }
+    if (mediaType === "poll") {
+      const invalid = pollDraftError(poll);
+      setPollError(invalid);
+      if (invalid) return;
     }
 
     setLoading(true);
@@ -271,13 +309,13 @@ export default function SchedulePage() {
       let finalMediaUrl = mediaUrl;
       let finalMediaKey = mediaKey;
 
-      if (mediaType !== "none" && selectedFile) {
+      if (withFile && selectedFile) {
         const formData = new FormData();
         formData.append("file", selectedFile);
         const uploaded = await uploadMedia("/api/upload", formData, token);
         finalMediaUrl = uploaded.url;
         finalMediaKey = uploaded.key;
-      } else if (mediaType !== "none" && !hasStoredMedia) {
+      } else if (withFile && !hasStoredMedia) {
         // URL baru diketik user: salin ke R2 agar URL yang tidak valid langsung ketahuan
         const uploaded = await uploadMedia(
           "/api/upload/url",
@@ -290,10 +328,19 @@ export default function SchedulePage() {
 
       const payload = {
         channelJid,
-        text,
+        // Polling WhatsApp tidak punya keterangan, jadi teks tidak dikirim
+        text: mediaType === "poll" ? "" : text,
         mediaType,
-        mediaUrl: mediaType !== "none" ? finalMediaUrl : null,
-        mediaKey: mediaType !== "none" ? finalMediaKey : null,
+        mediaUrl: withFile ? finalMediaUrl : null,
+        mediaKey: withFile ? finalMediaKey : null,
+        poll:
+          mediaType === "poll"
+            ? {
+                question: poll.question.trim(),
+                options: poll.options.map((o) => o.trim()).filter(Boolean),
+                multiple: poll.multiple,
+              }
+            : null,
         scheduledAt: new Date(scheduledDate).getTime(),
         createdBy: user.email,
       };
@@ -313,13 +360,7 @@ export default function SchedulePage() {
         },
       );
 
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(
-          (errorData as { error?: string }).error ||
-            `Gagal menyimpan jadwal (HTTP ${res.status})`,
-        );
-      }
+      if (!res.ok) throw await errorFromResponse(res);
 
       setNotice({
         type: "success",
@@ -328,14 +369,9 @@ export default function SchedulePage() {
       resetForm();
       void refresh();
     } catch (error: unknown) {
-      const isTimeout =
-        error instanceof Error &&
-        (error.name === "TimeoutError" || error.name === "AbortError");
       setNotice({
         type: "error",
-        text: isTimeout
-          ? "Server tidak merespons lebih dari 15 detik. Coba lagi."
-          : `Gagal menyimpan: ${error instanceof Error ? error.message : "kesalahan tidak terduga"}`,
+        text: `Gagal menyimpan: ${describeFetchError(error)}`,
       });
     } finally {
       setLoading(false);
@@ -359,13 +395,7 @@ export default function SchedulePage() {
         body: JSON.stringify({ scheduledAt: new Date().getTime() }),
       });
 
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(
-          (errorData as { error?: string }).error ||
-            `Gagal kirim ulang (HTTP ${res.status})`,
-        );
-      }
+      if (!res.ok) throw await errorFromResponse(res);
 
       setNotice({
         type: "success",
@@ -376,7 +406,7 @@ export default function SchedulePage() {
       console.error("Gagal retry pesan:", error);
       setNotice({
         type: "error",
-        text: `Gagal kirim ulang: ${error instanceof Error ? error.message : "kesalahan tidak terduga"}`,
+        text: `Gagal kirim ulang: ${describeFetchError(error)}`,
       });
     } finally {
       setRowBusy(null);
@@ -392,6 +422,8 @@ export default function SchedulePage() {
     setMediaError(null);
     setMediaUrl(item.mediaUrl || "");
     setMediaKey(item.mediaKey || "");
+    setPoll(item.poll ? { ...item.poll, options: [...item.poll.options] } : emptyPoll());
+    setPollError(null);
     setUploadSource(item.mediaUrl && !item.mediaKey ? "url" : "file");
     setScheduledDate(toLocalInputValue(new Date(item.scheduledAt)));
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -408,7 +440,7 @@ export default function SchedulePage() {
         headers: { Authorization: `Bearer ${token}` },
       });
 
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await errorFromResponse(res);
       if (editingId === id) resetForm();
       setNotice({ type: "success", text: "Jadwal dihapus." });
       void refresh();
@@ -416,7 +448,7 @@ export default function SchedulePage() {
       console.error("Gagal menghapus:", error);
       setNotice({
         type: "error",
-        text: `Gagal menghapus: ${error instanceof Error ? error.message : "kesalahan tidak terduga"}`,
+        text: `Gagal menghapus: ${describeFetchError(error)}`,
       });
     } finally {
       setRowBusy(null);
@@ -430,7 +462,15 @@ export default function SchedulePage() {
   const relativeHint =
     scheduledTs !== null ? describeRelative(scheduledTs, now) : null;
   const isPastTime = scheduledTs !== null && scheduledTs < now - 60000;
-  const captionTooLong = mediaType !== "none" && text.length > CAPTION_LIMIT;
+  // Audio: teks dikirim sebagai pesan terpisah, jadi batas caption tidak berlaku
+  const hasCaption = mediaType === "image" || mediaType === "video";
+  const captionTooLong = hasCaption && text.length > CAPTION_LIMIT;
+  const textLabel =
+    mediaType === "none"
+      ? "Isi pesan"
+      : mediaType === "audio"
+        ? "Teks pengantar (opsional)"
+        : "Keterangan (opsional)";
 
   return (
     <div className="space-y-6">
@@ -439,8 +479,21 @@ export default function SchedulePage() {
         description="Siapkan postingan, bot mengirimnya ke saluran sesuai jadwal."
       />
 
+      {listError && (
+        <ErrorBanner
+          message={`Gagal memuat daftar jadwal: ${listError}`}
+          onRetry={() => void refresh()}
+          retrying={refreshing}
+        />
+      )}
+
+      {/* Desktop: form lebar di kiri, daftar ringkas menempel di kanan; HP: satu kolom */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
       {/* FORM INPUT SCHEDULE */}
-      <div ref={formRef} className="scroll-mt-20">
+      <div
+        ref={formRef}
+        className="scroll-mt-20 lg:col-span-8 2xl:col-span-9"
+      >
         <Card
           title={editingId ? "Edit jadwal" : "Jadwal baru"}
           className={editingId ? "ring-2 ring-blue-200 dark:ring-blue-800" : ""}
@@ -457,6 +510,8 @@ export default function SchedulePage() {
           }
         >
           <form onSubmit={handleSubmit} className="space-y-5">
+            <PostTypePicker value={mediaType} onChange={changeMediaType} />
+
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               <div>
                 <label htmlFor="channel" className={labelClass}>
@@ -532,28 +587,11 @@ export default function SchedulePage() {
               </div>
             </div>
 
-            <fieldset>
-              <legend className={labelClass}>Jenis postingan</legend>
-              <div className="inline-flex rounded-lg border border-line-strong p-0.5">
-                {(["none", "image", "video"] as const).map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    aria-pressed={mediaType === type}
-                    onClick={() => changeMediaType(type)}
-                    className={`rounded-md px-4 py-1.5 text-sm transition ${
-                      mediaType === type
-                        ? "bg-accent font-medium text-on-accent"
-                        : "text-fg-soft hover:bg-surface-muted"
-                    }`}
-                  >
-                    {MEDIA_LABEL[type]}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
+            {mediaType === "poll" && (
+              <PollFields poll={poll} onChange={(next) => { setPoll(next); setPollError(null); }} error={pollError} />
+            )}
 
-            {mediaType !== "none" && (
+            {isFileMedia(mediaType) && (
               <div className="space-y-3 rounded-lg border border-line bg-surface-muted p-4">
                 {previewUrl ? (
                   <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
@@ -565,11 +603,18 @@ export default function SchedulePage() {
                           alt="Preview media"
                           className="h-36 w-36 rounded-lg border border-line bg-surface object-cover"
                         />
-                      ) : (
+                      ) : mediaType === "video" ? (
                         <video
                           src={previewUrl}
                           controls
                           className="h-36 w-full max-w-64 rounded-lg border border-line bg-black"
+                        />
+                      ) : (
+                        <audio
+                          src={previewUrl}
+                          controls
+                          aria-label="Putar audio"
+                          className="w-64 max-w-full"
                         />
                       )}
                       <button
@@ -658,8 +703,8 @@ export default function SchedulePage() {
                           </span>
                         </span>
                         <span className="mt-1 text-xs text-muted">
-                          {mediaType === "image" ? "JPG, PNG, WEBP" : "MP4"} ·
-                          maks {formatSize(MAX_FILE_SIZE)}
+                          {MEDIA_COPY[mediaType].formats} · maks{" "}
+                          {formatSize(MAX_FILE_SIZE[mediaType])}
                         </span>
                         <input
                           ref={fileInputRef}
@@ -675,7 +720,7 @@ export default function SchedulePage() {
                           <input
                             type="url"
                             aria-label="URL media"
-                            placeholder="https://contoh.com/gambar.jpg"
+                            placeholder={MEDIA_COPY[mediaType].placeholder}
                             value={mediaUrl}
                             onChange={(e) => {
                               setMediaUrl(e.target.value);
@@ -697,7 +742,7 @@ export default function SchedulePage() {
                         </div>
                         <p className="text-xs text-muted">
                           Harus link langsung ke file{" "}
-                          {mediaType === "image" ? "gambar" : "video"}, bukan
+                          {MEDIA_COPY[mediaType].noun}, bukan
                           halaman web. Media disalin ke server saat jadwal
                           disimpan.
                         </p>
@@ -714,16 +759,17 @@ export default function SchedulePage() {
               </div>
             )}
 
+            {mediaType !== "poll" && (
             <div>
               <div className="mb-1.5 flex items-baseline justify-between">
                 <label htmlFor="caption" className="text-sm font-medium text-fg-soft">
-                  {mediaType === "none" ? "Isi pesan" : "Caption"}
+                  {textLabel}
                 </label>
                 <span
                   className={`text-xs ${captionTooLong ? "font-semibold text-rose-700 dark:text-rose-300" : "text-muted"}`}
                 >
                   {text.length}
-                  {mediaType !== "none" && ` / ${CAPTION_LIMIT}`}
+                  {hasCaption && ` / ${CAPTION_LIMIT}`}
                 </span>
               </div>
               <textarea
@@ -731,16 +777,21 @@ export default function SchedulePage() {
                 rows={5}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="Tulis pesan yang akan dikirim ke saluran..."
+                placeholder={
+                  mediaType === "audio"
+                    ? "Dikirim sebagai pesan terpisah tepat sebelum audio."
+                    : "Tulis pesan yang akan dikirim ke saluran..."
+                }
                 className={inputClass}
-                required
+                required={mediaType === "none"}
               />
               {captionTooLong && (
                 <p className="mt-1 text-xs text-rose-700 dark:text-rose-300">
-                  Caption media di WhatsApp maksimal {CAPTION_LIMIT} karakter.
+                  Keterangan media di WhatsApp maksimal {CAPTION_LIMIT} karakter.
                 </p>
               )}
             </div>
+            )}
 
             <div className="flex flex-col-reverse gap-3 border-t border-line pt-5 sm:flex-row sm:justify-end">
               {editingId && (
@@ -772,18 +823,12 @@ export default function SchedulePage() {
         </Card>
       </div>
 
-      {listError && (
-        <ErrorBanner
-          message={`Gagal memuat daftar jadwal: ${listError}`}
-          onRetry={() => void refresh()}
-          retrying={refreshing}
-        />
-      )}
-
       {/* DAFTAR JADWAL */}
       <Card
         title="Daftar jadwal"
-        bodyClassName=""
+        // Desktop: kartu menempel dan setinggi layar maksimal; isinya scroll di dalam
+        className="lg:sticky lg:top-20 lg:col-span-4 lg:flex lg:max-h-[calc(100dvh-6rem)] lg:flex-col lg:overflow-hidden 2xl:col-span-3"
+        bodyClassName="lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
         description={
           ownerFilter === "everyone"
             ? "Jadwal seluruh staf. Hanya pembuat dan Super Admin yang bisa mengubahnya."
@@ -806,7 +851,10 @@ export default function SchedulePage() {
                 key={o.key}
                 type="button"
                 aria-pressed={ownerFilter === o.key}
-                onClick={() => setOwnerFilter(o.key)}
+                onClick={() => {
+                  setOwnerFilter(o.key);
+                  setShownCount(LIST_PAGE_SIZE);
+                }}
                 className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm transition focus-visible:outline-2 focus-visible:outline-accent ${
                   ownerFilter === o.key
                     ? "bg-surface font-medium text-fg shadow-sm"
@@ -828,8 +876,11 @@ export default function SchedulePage() {
                 type="button"
                 role="tab"
                 aria-selected={filter === f.key}
-                onClick={() => setFilter(f.key)}
-                className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm transition ${
+                onClick={() => {
+                  setFilter(f.key);
+                  setShownCount(LIST_PAGE_SIZE);
+                }}
+                className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm transition focus-visible:outline-2 focus-visible:outline-accent ${
                   filter === f.key
                     ? "bg-fg font-medium text-page"
                     : "text-fg-soft hover:bg-surface-muted"
@@ -872,12 +923,13 @@ export default function SchedulePage() {
                 : filter !== "all"
                   ? "Tidak ada jadwal dengan status ini."
                   : ownerFilter === "mine"
-                    ? "Anda belum membuat jadwal. Isi form di atas untuk membuat yang pertama."
-                    : "Belum ada jadwal dari staf mana pun. Isi form di atas untuk membuat jadwal pertama."}
+                    ? "Anda belum membuat jadwal. Isi form Jadwal baru untuk membuat yang pertama."
+                    : "Belum ada jadwal dari staf mana pun. Isi form Jadwal baru untuk membuat jadwal pertama."}
           </p>
         ) : (
-          <ul className="max-h-160 divide-y divide-line overflow-y-auto">
-            {visibleSchedules.map((item) => {
+          <>
+          <ul className="divide-y divide-line">
+            {shownSchedules.map((item) => {
               const isExpanded = expandedErrorId === item.id;
               const canEdit =
                 item.status === "pending" || item.status === "failed";
@@ -887,12 +939,11 @@ export default function SchedulePage() {
               return (
                 <li
                   key={item.id}
-                  className={`flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:gap-6 sm:px-6 ${
+                  className={`flex gap-3 px-4 py-3.5 sm:px-5 ${
                     editingId === item.id ? "bg-blue-50 dark:bg-blue-950/40" : ""
                   }`}
                 >
-                  <div className="flex min-w-0 flex-1 gap-3">
-                  <span className="mt-0.5">
+                  <span className="mt-0.5 shrink-0">
                     <UserAvatar
                       photoURL={author.photoURL}
                       name={author.name}
@@ -901,18 +952,18 @@ export default function SchedulePage() {
                     />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs text-muted" title={author.email ?? undefined}>
-                      <span className="font-semibold text-fg-soft">{author.name}</span>
-                      {author.isMe && " (Anda)"}
-                    </p>
-                    <div className="mt-0.5 flex items-start justify-between gap-3 sm:block">
-                      <p className="line-clamp-2 text-sm font-medium text-fg sm:truncate">
-                        {item.text}
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="min-w-0 truncate text-xs text-muted" title={author.email ?? undefined}>
+                        <span className="font-semibold text-fg-soft">{author.name}</span>
+                        {author.isMe && " (Anda)"}
                       </p>
-                      <span className="shrink-0 sm:hidden">
+                      <span className="shrink-0">
                         <StatusBadge status={item.status} />
                       </span>
                     </div>
+                    <p className="mt-0.5 line-clamp-2 text-sm font-medium wrap-break-word text-fg">
+                      {postSummary(item)}
+                    </p>
                     <p className="mt-1 text-xs text-muted">
                       {formatDateTime(item.scheduledAt)} ·{" "}
                       {channelName(item.channelJid)} ·{" "}
@@ -947,15 +998,9 @@ export default function SchedulePage() {
                         <dd className="break-all font-mono">{item.id}</dd>
                       </dl>
                     )}
-                  </div>
-                  </div>
-
-                  <div className="hidden shrink-0 sm:block">
-                    <StatusBadge status={item.status} />
-                  </div>
 
                   {allowed && (
-                  <div className="flex shrink-0 items-center gap-1 pl-11 sm:justify-end sm:pl-0">
+                  <div className="mt-2 flex flex-wrap items-center gap-1 [&>button]:min-h-11 lg:[&>button]:min-h-8">
                     {item.status === "failed" && (
                       <button
                         type="button"
@@ -990,12 +1035,27 @@ export default function SchedulePage() {
                     </button>
                   </div>
                   )}
+                  </div>
                 </li>
               );
             })}
           </ul>
+          {hiddenCount > 0 && (
+            <div className="border-t border-line p-3">
+              <button
+                type="button"
+                onClick={() => setShownCount((n) => n + LIST_PAGE_SIZE)}
+                className="min-h-11 w-full rounded-lg text-sm font-medium text-accent-fg transition hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent active:bg-line lg:min-h-9"
+              >
+                Tampilkan {Math.min(LIST_PAGE_SIZE, hiddenCount)} lagi
+                <span className="ml-1 font-normal text-muted">(sisa {hiddenCount})</span>
+              </button>
+            </div>
+          )}
+          </>
         )}
       </Card>
+      </div>
 
       <Toast notice={notice} onClose={dismiss} />
     </div>
