@@ -7,6 +7,8 @@ import { addToQueue } from "../queue/messageQueue.js";
 import { markDisconnected, setActiveSock } from "../api/index.js";
 import { checkAndSendEduwisata } from "./automations/eduwisata.js";
 import { shouldReconnect } from "./reconnect.js";
+import { handleCommand } from "./commandGate.js";
+import { CONFIG } from "../config/index.js";
 import { isProduction } from "./sendGuard.js";
 import { maybeRequestPairingCode, normalizePairingNumber } from "./pairing.js";
 
@@ -44,41 +46,16 @@ export function registerEvents(sock: any) {
       msg.message.documentMessage?.caption ||
       "";
 
-    const args = text.trim().split(" ");
-    const command = args[0].toLowerCase();
-
     // 1. Jalankan forwarder terlebih dahulu (karena dia memproses semua chat masuk)
     await forwarder(sock, msg, text);
 
-    // 2. Jalankan command spesifik JIKA terdaftar di map
-    if (commandsMap[command]) {
-      // Cegah bot crash dari awal sebelum masuk ke file command
-      if (msg.key.fromMe) return;
-
-      const senderNumber = (msg.key.participantAlt || "").split("@")[0];
-
-      // Proteksi Whitelist Global di sini (biar gak perlu nulis di tiap file command lagi!)
-      if (!isWhitelisted(senderNumber)) {
-        await sock.sendMessage(msg.key.remoteJid, {
-          react: { text: "🚫", key: msg.key },
-        });
-
-        await addToQueue(async () => {
-          await sock.sendMessage(
-            msg.key.remoteJid,
-            {
-              text: "⚠️ Anda tidak masuk daftar Whitelist, akses ditolak.",
-            },
-            { quoted: msg },
-          );
-        });
-
-        return;
-      }
-
-      // Eksekusi fungsi command-nya langsung tanpa looping!
-      await commandsMap[command](sock, msg, text);
-    }
+    // 2. Perintah titik: hanya di grup admin. Di chat klien diabaikan tanpa balasan.
+    await handleCommand(sock, msg, text, {
+      adminGroupJid: CONFIG.TARGET_GROUP_JID,
+      isWhitelisted,
+      commands: commandsMap,
+      enqueue: addToQueue,
+    });
   });
 
   sock.ev.on(
