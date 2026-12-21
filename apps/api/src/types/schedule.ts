@@ -22,6 +22,8 @@ export interface ScheduleDoc {
   createdAt: number;
   updatedAt: number;
   createdBy: string | null;
+  createdByName?: string | null;
+  createdByPhoto?: string | null;
   processedBy?: string;
 }
 

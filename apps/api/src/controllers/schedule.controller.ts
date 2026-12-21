@@ -2,7 +2,13 @@ import { EventEmitter } from "events";
 import { hostname } from "os";
 import { db, authAdmin } from "../config/firebase/admin";
 import { deleteFromR2 } from "../storage/r2.js";
+import { gatewayHeaders } from "../config/gateway";
 import type { ScheduleDoc, CreateScheduleInput } from "../types/schedule";
+import {
+  canModifySchedule,
+  scheduleAuthor,
+  type ScheduleAuthor,
+} from "../lib/permissions";
 
 // 💡 EventEmitter tetap didefinisikan di sini
 export const scheduleEvents = new EventEmitter();
@@ -202,7 +208,7 @@ export const scheduleController = {
         try {
           const response = await fetch(BAILEYS_URL, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: gatewayHeaders(),
             body: JSON.stringify({
               scheduleId,
               channelJid: data.channelJid,
@@ -351,7 +357,7 @@ export const scheduleController = {
   // -------------------------------------------------------------
   // CRUD HANDLERS
   // -------------------------------------------------------------
-  async createSchedule({ body, uid, set }: any) {
+  async createSchedule({ body, uid, email, name, picture, set }: any) {
     const input = body as CreateScheduleInput;
     console.log("input:", input);
 
@@ -375,7 +381,7 @@ export const scheduleController = {
       postedAt: null,
       createdAt: now,
       updatedAt: now,
-      createdBy: input.createdBy,
+      ...scheduleAuthor({ email, name, picture }),
     };
 
     const ref = await scheduleCollection().add(doc);
@@ -390,12 +396,9 @@ export const scheduleController = {
     return { id: ref.id, ...doc };
   },
 
-  async getAllSchedules({ uid, query }: any) {
-    let q: FirebaseFirestore.Query = scheduleCollection().where(
-      "uid",
-      "==",
-      uid,
-    );
+  // Jadwal seluruh tim (P19): semua staf melihat semua jadwal
+  async getAllSchedules({ query }: any) {
+    let q: FirebaseFirestore.Query = scheduleCollection();
     if (query.status) q = q.where("status", "==", query.status);
 
     // Urutkan di kode, bukan orderBy, agar tidak butuh composite index untuk tiap koleksi
@@ -405,22 +408,26 @@ export const scheduleController = {
       .sort((a, b) => b.scheduledAt - a.scheduledAt);
   },
 
-  async getScheduleById({ params, uid, set }: any) {
+  async getScheduleById({ params, set }: any) {
     const doc = await scheduleCollection().doc(params.id).get();
-    if (!doc.exists || doc.data()?.uid !== uid) {
+    if (!doc.exists) {
       set.status = 404;
       return { error: "Schedule tidak ditemukan" };
     }
     return { id: doc.id, ...doc.data() };
   },
 
-  async updateSchedule({ params, uid, body, set }: any) {
+  async updateSchedule({ params, uid, email, body, set }: any) {
     const ref = scheduleCollection().doc(params.id);
     const doc = await ref.get();
 
-    if (!doc.exists || doc.data()?.uid !== uid) {
+    if (!doc.exists) {
       set.status = 404;
       return { error: "Schedule tidak ditemukan" };
+    }
+    if (!canModifySchedule(doc.data() as ScheduleDoc, { uid, email })) {
+      set.status = 403;
+      return { error: "Hanya pembuat jadwal atau Super Admin yang bisa mengubahnya." };
     }
 
     const current = doc.data() as ScheduleDoc;
@@ -429,7 +436,14 @@ export const scheduleController = {
       return { error: "Hanya schedule pending/failed yang bisa diedit" };
     }
 
-    const updates = body as Partial<CreateScheduleInput>;
+    // Kolom identitas pembuat tidak boleh diubah lewat edit (termasuk oleh Super Admin)
+    const {
+      uid: _uid,
+      createdBy: _createdBy,
+      createdByName: _createdByName,
+      createdByPhoto: _createdByPhoto,
+      ...updates
+    } = body as Partial<CreateScheduleInput> & Partial<ScheduleAuthor> & { uid?: string };
 
     if (
       updates.mediaKey &&
@@ -456,13 +470,17 @@ export const scheduleController = {
     return { ok: true };
   },
 
-  async cancelSchedule({ params, uid, set }: any) {
+  async cancelSchedule({ params, uid, email, set }: any) {
     const ref = scheduleCollection().doc(params.id);
     const doc = await ref.get();
 
-    if (!doc.exists || doc.data()?.uid !== uid) {
+    if (!doc.exists) {
       set.status = 404;
       return { error: "Schedule tidak ditemukan" };
+    }
+    if (!canModifySchedule(doc.data() as ScheduleDoc, { uid, email })) {
+      set.status = 403;
+      return { error: "Hanya pembuat jadwal atau Super Admin yang bisa mengubahnya." };
     }
 
     const data = doc.data() as ScheduleDoc;
@@ -479,13 +497,17 @@ export const scheduleController = {
     return { ok: true };
   },
 
-  async deleteSchedule({ params, uid, set }: any) {
+  async deleteSchedule({ params, uid, email, set }: any) {
     const ref = scheduleCollection().doc(params.id);
     const doc = await ref.get();
 
-    if (!doc.exists || doc.data()?.uid !== uid) {
+    if (!doc.exists) {
       set.status = 404;
       return { error: "Schedule tidak ditemukan" };
+    }
+    if (!canModifySchedule(doc.data() as ScheduleDoc, { uid, email })) {
+      set.status = 403;
+      return { error: "Hanya pembuat jadwal atau Super Admin yang bisa mengubahnya." };
     }
 
     const data = doc.data() as ScheduleDoc;

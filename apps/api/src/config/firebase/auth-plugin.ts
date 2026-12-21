@@ -1,7 +1,7 @@
 import { Elysia } from "elysia";
 import { authAdmin } from "./admin";
 
-export const SUPER_ADMIN_EMAIL = "muhismail@indahberbagi.org";
+export { SUPER_ADMIN_EMAIL } from "../../lib/permissions";
 
 /**
  * Dipakai dengan .use(authPlugin) di route yang butuh login.
@@ -24,6 +24,9 @@ export const authPlugin = new Elysia({ name: "auth-plugin" }).derive(
       return {
         uid: decoded.uid as string,
         email: (decoded.email ?? "").toLowerCase(),
+        // Nama & foto akun Google, disimpan sebagai pembuat jadwal (P19)
+        name: typeof decoded.name === "string" ? decoded.name : null,
+        picture: typeof decoded.picture === "string" ? decoded.picture : null,
       };
     } catch {
       set.status = 401;

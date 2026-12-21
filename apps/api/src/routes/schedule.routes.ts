@@ -47,7 +47,8 @@ export const scheduleRoutes = new Elysia({ prefix: "/api/schedule" })
       mediaUrl: t.Optional(t.Nullable(t.String())),
       mediaKey: t.Optional(t.Nullable(t.String())),
       scheduledAt: t.Number(),
-      createdBy: t.String(),
+      // Diabaikan: pembuat diambil dari ID token (P19). Opsional demi dashboard lama.
+      createdBy: t.Optional(t.String()),
     }),
   })
   .get("/", scheduleController.getAllSchedules)
