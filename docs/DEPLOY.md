@@ -76,6 +76,7 @@ Sama seperti gateway, dengan perbedaan:
 | Environment | template `wa-api-staging.env`. Nilai secret (Firebase Admin, R2) disalin dari `apps/api/.env.local` |
 | `BAILEYS_API_URL` | `http://<App Name wa-gateway-staging>:3000` (jaringan internal Dokploy) |
 | `SCHEDULE_COLLECTION` | `schedules_dev` (Firebase dipakai bersama production) |
+| `STATS_CHANNEL_JIDS` | JID channel DEV yang statistiknya dicatat tiap hari (dipisah koma). Kosong = statistik mati. Koleksi `channel_posts_dev`/`channel_stats_dev` dipilih otomatis dari `APP_ENV` |
 | `FRONTEND_URL` | JSON array origin dashboard staging, mis. `["https://staging.dashboard.domainmu.com","http://localhost:3000"]` |
 | Domains | pasang domain (mis. `api-staging.domainmu.com` → port 3000). Domain ini dipakai dashboard sebagai `NEXT_PUBLIC_API_URL` |
 | Volume / Swarm | tidak perlu volume. Replicas 1 disarankan (cron jadwal berjalan di setiap instance) |

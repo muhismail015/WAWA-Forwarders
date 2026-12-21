@@ -3,6 +3,7 @@ import { hostname } from "os";
 import { db, authAdmin } from "../config/firebase/admin";
 import { deleteFromR2 } from "../storage/r2.js";
 import { gatewayHeaders } from "../config/gateway";
+import { recordChannelPosts } from "./stats.controller";
 import type { ScheduleDoc, CreateScheduleInput } from "../types/schedule";
 import {
   canModifySchedule,
@@ -247,6 +248,10 @@ export const scheduleController = {
               await deleteFromR2(data.mediaKey).catch(() => {});
             }
 
+            await recordChannelPosts(scheduleId, data, result).catch((e) =>
+              console.error(`[Cron Scheduler] ⚠️ Gagal mencatat postingan ${scheduleId} untuk statistik: ${e?.message || e}`),
+            );
+
             scheduleEvents.emit("update", {
               type: "REFRESH_SCHEDULES",
               payload: { scheduleId, status: "posted" },
@@ -378,9 +383,8 @@ export const scheduleController = {
       channelJid: input.channelJid,
       text: input.text || "",
       mediaType: input.mediaType || "none",
-      mediaUrl: input.mediaType === "poll" ? null : input.mediaUrl?.trim() || null,
-      // Lagu (link) tidak punya berkas di R2
-      mediaKey: input.mediaType === "poll" || input.mediaType === "link" ? null : input.mediaKey || null,
+      mediaUrl: input.mediaType === "poll" ? null : input.mediaUrl || null,
+      mediaKey: input.mediaType === "poll" ? null : input.mediaKey || null,
       poll: input.mediaType === "poll" && input.poll ? normalizePoll(input.poll) : null,
       scheduledAt: input.scheduledAt,
       status: "pending" as const,
@@ -467,9 +471,6 @@ export const scheduleController = {
       updates.poll = null;
       if (merged.mediaType === "none") {
         updates.mediaUrl = null;
-        updates.mediaKey = null;
-      } else if (merged.mediaType === "link") {
-        updates.mediaUrl = merged.mediaUrl!.trim();
         updates.mediaKey = null;
       }
     }

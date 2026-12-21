@@ -1,17 +1,11 @@
 import { uploadToR2 } from "../storage/r2.js";
 import { detectMediaType, ALLOWED_MIME } from "../storage/media";
-import { isVoiceNoteMime, maxBytesFor, normalizeMime } from "../lib/postContent";
+import { maxBytesFor, normalizeMime } from "../lib/postContent";
 
 const tooLarge = (mime: string, size: number) => {
   const max = maxBytesFor(mime);
   return size > max ? `Ukuran file maksimal ${max / 1024 / 1024} MB untuk jenis ini` : null;
 };
-
-// Pesan suara tahap B1 (P22): audio selain ogg/opus belum bisa diputar sebagai voice note.
-const audioError = (mime: string) =>
-  mime.startsWith("audio/") && !isVoiceNoteMime(mime)
-    ? "Untuk sementara pesan suara hanya menerima rekaman suara WhatsApp (.ogg)."
-    : null;
 
 export const uploadController = {
   // -------------------------------------------------------------
@@ -29,11 +23,6 @@ export const uploadController = {
     if (!ALLOWED_MIME.includes(mime)) {
       set.status = 400;
       return { error: `Tipe file tidak didukung (${file.type || "tidak diketahui"})` };
-    }
-    const voiceError = audioError(mime);
-    if (voiceError) {
-      set.status = 400;
-      return { error: voiceError };
     }
     const sizeError = tooLarge(mime, file.size);
     if (sizeError) {
@@ -91,12 +80,6 @@ export const uploadController = {
       if (!ALLOWED_MIME.includes(cleanMime)) {
         set.status = 400;
         return { error: `Format file (${cleanMime}) tidak didukung` };
-      }
-
-      const voiceError = audioError(cleanMime);
-      if (voiceError) {
-        set.status = 400;
-        return { error: voiceError };
       }
 
       const arrayBuffer = await response.arrayBuffer();

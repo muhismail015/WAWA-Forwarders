@@ -1,11 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  isVoiceNoteMime,
-  normalizeMime,
-  validateScheduleContent,
-  MAX_AUDIO_BYTES,
-  maxBytesFor,
-} from "./postContent";
+import { normalizeMime, validateScheduleContent, MAX_AUDIO_BYTES, maxBytesFor } from "./postContent";
 
 const poll = { question: "Hadir kajian Ahad?", options: ["Ya", "Tidak"], multiple: false };
 
@@ -35,29 +29,6 @@ describe("validateScheduleContent", () => {
     ).toMatch(/12/);
     expect(validateScheduleContent({ text: "", mediaType: "poll", poll: { ...poll, options: ["Ya", "ya"] } })).toMatch(/sama/i);
     expect(validateScheduleContent({ text: "", mediaType: "poll", poll: { ...poll, question: "x".repeat(256) } })).toMatch(/255/);
-  });
-
-  test("lagu: wajib link https YouTube/Spotify, pengantar opsional tanpa link lain", () => {
-    expect(validateScheduleContent({ text: "", mediaType: "link", mediaUrl: "https://youtu.be/abc" })).toBeNull();
-    expect(
-      validateScheduleContent({ text: "Lagu pagi", mediaType: "link", mediaUrl: "https://open.spotify.com/track/x" }),
-    ).toBeNull();
-    expect(validateScheduleContent({ text: "", mediaType: "link", mediaUrl: null })).toMatch(/link/i);
-    expect(validateScheduleContent({ text: "", mediaType: "link", mediaUrl: "https://evil.com/x" })).toMatch(/YouTube/);
-    expect(validateScheduleContent({ text: "", mediaType: "link", mediaUrl: "http://youtu.be/x" })).toMatch(/https/);
-    expect(
-      validateScheduleContent({ text: "lihat https://a.com", mediaType: "link", mediaUrl: "https://youtu.be/x" }),
-    ).toMatch(/pengantar/i);
-  });
-});
-
-describe("isVoiceNoteMime", () => {
-  test("pesan suara tahap B1 hanya ogg/opus", () => {
-    expect(isVoiceNoteMime("audio/ogg")).toBe(true);
-    expect(isVoiceNoteMime("audio/opus")).toBe(true);
-    expect(isVoiceNoteMime("audio/mpeg")).toBe(false);
-    expect(isVoiceNoteMime("audio/mp4")).toBe(false);
-    expect(isVoiceNoteMime("image/png")).toBe(false);
   });
 });
 
