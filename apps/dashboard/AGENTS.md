@@ -52,7 +52,7 @@ Status jadwal: `pending` → `processing` → `posted` | `failed`. Ada juga `can
 bun dev            # next dev, membaca .env.local
 bun run build      # next build --webpack dengan .env.production
 bun run preview    # build OpenNext + preview Cloudflare lokal
-bun run deploy     # build OpenNext + deploy ke Cloudflare (worker: wawa-scheduler-dashboard)
+bun run deploy     # build OpenNext + deploy ke Cloudflare (worker: wawa-scheduler-dashboard-new; normalnya lewat CI)
 bun run lint       # eslint
 ```
 

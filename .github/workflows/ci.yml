@@ -243,11 +243,15 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # Satu worker (wawa-scheduler-dashboard-new):
+        #   main → deploy (versi aktif / production)
+        #   dev  → upload versi + preview alias "staging" (production tidak berubah)
+        #          URL: https://staging-wawa-scheduler-dashboard-new.<subdomain>.workers.dev
         run: |
           if [ "${{ github.ref_name }}" = "main" ]; then
             bunx opennextjs-cloudflare deploy
           else
-            bunx opennextjs-cloudflare deploy --env staging
+            bunx opennextjs-cloudflare upload --preview-alias staging
           fi
 
   # ── Release: tag git + GitHub Release berisi changelog ─────────────────

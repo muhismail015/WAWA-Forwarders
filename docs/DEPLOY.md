@@ -2,8 +2,10 @@
 
 | Branch | Lingkungan | Versi | Image GHCR | Dokploy (project `wawa-forwarders`) | Dashboard (Cloudflare) |
 |---|---|---|---|---|---|
-| `dev` | staging | `vX.Y.Z-dev.N` (pre-release) | `:staging` | `wa-gateway-staging`, `wa-api-staging` | Worker `wawa-scheduler-dashboard-staging` |
-| `main` | production | `vX.Y.Z` | `:latest` | `wa-gateway-prod`, `wa-api-prod` | Worker `wawa-scheduler-dashboard` |
+| `dev` | staging | `vX.Y.Z-dev.N` (pre-release) | `:staging` | `wa-gateway-staging`, `wa-api-staging` | Worker `wawa-scheduler-dashboard-new`, preview alias `staging` |
+| `main` | production | `vX.Y.Z` | `:latest` | `wa-gateway-prod`, `wa-api-prod` | Worker `wawa-scheduler-dashboard-new`, versi aktif |
+
+Dashboard memakai **satu worker**. Push ke `dev` hanya meng-upload versi baru dengan preview alias `staging` (`https://staging-wawa-scheduler-dashboard-new.<subdomain>.workers.dev`); versi production tidak berubah. Push ke `main` men-deploy versi aktif. Preview URL tidak bisa diberi custom domain. Worker lama `wawa-scheduler-dashboard` (`scheduler.mismail.my.id`) tidak disentuh CI. Saat production pindah, pindahkan custom domain-nya ke worker baru.
 
 Image: `ghcr.io/muhismail015/wawa-forwarders-gateway` dan `ghcr.io/muhismail015/wawa-forwarders-api`. Setiap build diberi dua tag: versi (tetap, untuk rollback) dan `:staging`/`:latest` (yang ditarik Dokploy).
 
