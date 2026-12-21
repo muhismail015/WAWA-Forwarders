@@ -1,0 +1,23 @@
+# Build context = root repo. Jangan pernah kirim secret/data ke Docker daemon.
+**/node_modules
+**/.env*
+!**/.env.example
+**/.dev.vars*
+apps/gateway/data
+**/*.db
+**/*.db-*
+**/*-gsheet.json
+**/*service-account*.json
+**/*.pem
+**/.mcp*.json
+.git
+.github
+.superpowers
+.claude
+.agents
+docs
+**/.next
+**/.open-next
+**/.wrangler
+**/dist
+**/*.log
