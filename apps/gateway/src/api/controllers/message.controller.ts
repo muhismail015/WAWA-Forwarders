@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import type { WASocketInstance } from "../index.js";
+import { buildPayloads, validatePoll, type PostType } from "./buildPayloads.js";
 
 const ACK_TIMEOUT_MS = 15000;
 const MEDIA_FETCH_TIMEOUT_MS = 30000;
@@ -54,7 +55,9 @@ function collectAcks(sock: WASocketInstance) {
   };
 }
 
-async function downloadMedia(mediaUrl: string, mediaType: "image" | "video") {
+type MediaKind = "image" | "video" | "audio";
+
+async function downloadMedia(mediaUrl: string, mediaType: MediaKind) {
   const response = await fetch(mediaUrl, {
     signal: AbortSignal.timeout(MEDIA_FETCH_TIMEOUT_MS),
   });
@@ -69,12 +72,16 @@ async function downloadMedia(mediaUrl: string, mediaType: "image" | "video") {
     );
   }
 
-  return Buffer.from(await response.arrayBuffer());
+  return {
+    buffer: Buffer.from(await response.arrayBuffer()),
+    mimetype: contentType.split(";")[0]!.trim(),
+  };
 }
 
 export const handleSendMessage = (getSock: () => WASocketInstance | null) => {
   return async (req: Request, res: Response) => {
-    const { scheduleId, channelJid, text, mediaUrl, mediaType } = req.body;
+    const { scheduleId, channelJid, text, mediaUrl, poll } = req.body;
+    const mediaType: PostType = req.body.mediaType || "none";
     const tag = `[Baileys API][${scheduleId || "manual"}]`;
     const startedAt = Date.now();
     const elapsed = () => `${Date.now() - startedAt} ms`;
@@ -105,30 +112,40 @@ export const handleSendMessage = (getSock: () => WASocketInstance | null) => {
     let step = "menyiapkan pesan";
 
     try {
-      let payload: any = {};
-
-      if ((mediaType === "image" || mediaType === "video") && mediaUrl) {
-        step = "mengunduh media";
-        const buffer = await downloadMedia(mediaUrl, mediaType);
-        console.log(
-          `${tag} 🖼️ Media terunduh: ${(buffer.length / 1024).toFixed(0)} KB (${elapsed()})`,
-        );
-        payload = { [mediaType]: buffer, caption: text || "" };
-      } else {
-        payload = { text: text || "" };
+      if (mediaType === "poll") {
+        const invalid = validatePoll(poll);
+        if (invalid) {
+          console.error(`${tag} ❌ Ditolak: ${invalid}`);
+          return res.status(400).json({ error: invalid });
+        }
       }
+
+      let media: { buffer: Buffer; mimetype: string } | undefined;
+      if ((mediaType === "image" || mediaType === "video" || mediaType === "audio") && mediaUrl) {
+        step = "mengunduh media";
+        media = await downloadMedia(mediaUrl, mediaType);
+        console.log(
+          `${tag} 🖼️ Media terunduh: ${(media.buffer.length / 1024).toFixed(0)} KB, ${media.mimetype} (${elapsed()})`,
+        );
+      }
+
+      const payloads = buildPayloads({ mediaType, text: text || "", media, poll });
 
       if (isNewsletter) acks = collectAcks(sock);
 
-      step = "mengirim ke WhatsApp";
-      const result = await sock.sendMessage(channelJid, payload);
-      const msgId = result?.key?.id;
-      console.log(`${tag} 📤 Terkirim ke socket, msgId: ${msgId ?? "-"} (${elapsed()})`);
+      // Audio + teks pengantar = 2 pesan; hasil yang dikembalikan milik pesan terakhir.
+      let result: any;
+      for (const [i, payload] of payloads.entries()) {
+        step = payloads.length > 1 ? `mengirim ke WhatsApp (pesan ${i + 1}/${payloads.length})` : "mengirim ke WhatsApp";
+        result = await sock.sendMessage(channelJid, payload as any);
+        const msgId = result?.key?.id;
+        console.log(`${tag} 📤 Terkirim ke socket, msgId: ${msgId ?? "-"} (${elapsed()})`);
 
-      if (acks && msgId) {
-        step = "menunggu ack server WhatsApp";
-        await acks.wait(msgId);
-        console.log(`${tag} 📬 Ack server diterima (${elapsed()})`);
+        if (acks && msgId) {
+          step = "menunggu ack server WhatsApp";
+          await acks.wait(msgId);
+          console.log(`${tag} 📬 Ack server diterima (${elapsed()})`);
+        }
       }
 
       console.log(`${tag} ✅ Berhasil mengirim ke ${channelJid} (${elapsed()})`);
