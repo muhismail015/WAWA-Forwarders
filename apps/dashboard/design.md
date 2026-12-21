@@ -1,0 +1,394 @@
+# design.md
+
+Catatan analisis dan usulan perubahan untuk sistem WA Scheduler (dashboard, API, bot Baileys).
+
+**Status (2026-10-25): P1–P8 sudah diterapkan di working copy ketiga repo, belum di-commit dan belum diuji di WhatsApp sungguhan.** Lihat bagian 3 untuk perbedaan dari rancangan awal.
+
+Tanggal analisis: 2026-10-25. Versi yang dibaca: dashboard `cd3558e` (branch `prod`), API `58d0680`, bot `99216f2`, fork Baileys `@itsliaaa/baileys` 0.3.18-final.
+
+---
+
+## 1. Masalah: kadang pesan tidak terkirim ke saluran
+
+### Kesimpulan singkat
+
+- **Penyebab utama ada di bot Baileys**, lalu sebagian di **API**. Frontend bukan penyebab, kecuali jadwal yang memakai mode "Direct URL" untuk media.
+- Ada **dua gejala berbeda** dan penyebabnya juga berbeda. Cek dulu gejala mana yang terjadi:
+
+| Gejala di dashboard | Arti | Penyebab yang paling mungkin |
+|---|---|---|
+| Status **`failed`** dengan error `Gagal mengirim pesan via Baileys` | Baileys melempar error saat kirim | Socket sedang terputus atau reconnect (B2), atau unduhan media gagal (B3). Pesan error asli dibuang oleh Baileys (B4) |
+| Status **`failed`** dengan error `Unable to connect` / `fetch failed` / `ECONNREFUSED` / `JSON Parse error` | API tidak bisa menghubungi Baileys | Proses bot mati, bot belum pernah `open` sejak start sehingga Express belum listen (B5), atau `BAILEYS_API_URL` salah |
+| Status **`posted`** tapi pesan **tidak muncul** di saluran | Baileys mengira sukses, server WhatsApp menolak | Newsletter dikirim tanpa menunggu ack server (B1) |
+| Status **tertahan di `processing`** | Proses terhenti di tengah | API restart/crash saat mengirim, atau `sendMessage`/unduhan media menggantung tanpa timeout (A2, A3) |
+
+### Alur yang dianalisis
+
+```
+Dashboard ─▶ API (Firestore + cron/menit) ─▶ POST /api/messages/send ─▶ Baileys sock.sendMessage(@newsletter)
+```
+
+### Temuan di bot Baileys (`C:\Coding\WAWA-Forwarder`)
+
+**B1. Kirim ke newsletter tidak menunggu ack server (tingkat: tinggi).**
+Di fork Baileys, `node_modules/baileys/lib/Socket/messages-send.js` baris 481–506: untuk JID `@newsletter`, `relayMessage` hanya memanggil `sendNode(stanza)` lalu `return`. Penolakan dari server datang belakangan sebagai node `ack` dengan atribut `error` (ditangani `handleBadAck` di `messages-recv.js` baris 1494 dan 1624), lalu dipancarkan sebagai `messages.update` dengan `status: ERROR`. Bot tidak mendengarkan event itu, jadi `src/api/controllers/message.controller.ts:47-50` selalu membalas `success`. Contoh penolakan: akun bot bukan admin saluran, media ditolak, rate limit.
+
+**B2. Socket basi saat reconnect (tingkat: tinggi).**
+Saat koneksi `close`, `src/whatsapp/event.ts:100-110` menunggu 5 detik lalu membuat socket baru. `currentSock` di `src/api/index.ts:11-17` baru diganti ketika socket baru sudah `open`. Selama jeda itu (dan selamanya kalau reconnect terus gagal atau `loggedOut`), `getSock()` mengembalikan socket lama yang sudah tertutup. `sendMessage` melempar `Connection Closed` (dari `lib/Socket/socket.js:60`), dan jadwal yang jatuh di menit itu langsung `failed`. Cocok dengan pola "kadang-kadang".
+
+**B3. Unduhan media tanpa pengecekan (tingkat: sedang).**
+`message.controller.ts:29-42` memanggil `fetch(mediaUrl)` tanpa cek `response.ok`, tanpa cek `content-type`, dan tanpa timeout. Kalau URL 404/403 atau mengembalikan HTML (umum di mode Direct URL), buffer berisi halaman error lalu dikirim sebagai gambar/video, sehingga ditolak atau rusak. Kalau server lambat, request menggantung.
+
+**B4. Pesan error asli dibuang (tingkat: sedang, menyulitkan debug).**
+`message.controller.ts:51-55` selalu membalas `"Gagal mengirim pesan via Baileys"`. Penyebab sebenarnya (`Connection Closed`, `Timed Out`, error unduhan) hanya ada di log bot.
+
+**B5. Endpoint baru hidup setelah koneksi WA pertama `open` (tingkat: rendah).**
+`startApiServer` dipanggil di `event.ts:84`. Kalau bot start tapi belum pernah tersambung (misalnya perlu scan QR), API mendapat `ECONNREFUSED`, bukan 503 yang jelas.
+
+**B6. Versi dependency tidak di-pin (tingkat: rendah).**
+`"baileys": "npm:@itsliaaa/baileys@latest"` di `package.json`. Fork ini sering berubah (komentar `Lia@Changes` bertanggal 2026). Install ulang bisa mengubah perilaku kirim newsletter tanpa disadari.
+
+### Temuan di API (`C:\Coding\WAWA-Forwarder-API`)
+
+**A1. Tidak ada timeout ke Baileys (tingkat: sedang).**
+`src/controllers/schedule.controller.ts:135` memanggil `fetch(BAILEYS_URL)` tanpa `AbortSignal.timeout`. Kalau Baileys menggantung, loop cron untuk jadwal berikutnya ikut tertahan dan jadwal tetap `processing`.
+
+**A2. Jadwal bisa tertahan di `processing` selamanya (tingkat: sedang).**
+Cron hanya mengambil `status == "pending"` (`schedule.controller.ts:96-99`). Kalau API restart setelah klaim, dokumen tidak pernah diproses lagi. `updateSchedule` (`:315`) juga menolak status `processing`, jadi dashboard tidak bisa memperbaikinya.
+
+**A3. `response.json()` gagal kalau Baileys tidak membalas JSON (tingkat: rendah).**
+`schedule.controller.ts:147`. Errornya jadi `JSON Parse error`, bukan status HTTP yang informatif.
+
+**A4. Webhook `baileys-callback` tidak terpakai.**
+`schedule.routes.ts:31` berada di belakang `authPlugin` (butuh Firebase token), dan bot tidak pernah memanggilnya. Tidak berbahaya, hanya kode mati. Bisa dipakai kalau B1 diterapkan dengan pola asinkron, tapi usulan di bawah memakai pola sinkron.
+
+### Temuan di frontend (repo ini)
+
+**F1. Mode "Direct URL" tidak lewat R2 (tingkat: sedang).**
+`src/app/dashboard/schedule/page.tsx:180-196` menyimpan URL yang diketik user langsung sebagai `mediaUrl`. Endpoint `POST /api/upload/url` sudah ada di API (memvalidasi MIME dan menyalin ke R2), tapi tidak dipakai. Akibatnya URL halaman web, link Google Drive, atau link yang kedaluwarsa baru ketahuan gagal saat jadwal jalan.
+
+**F2. Tidak ada aksi untuk jadwal `processing` (tingkat: rendah).**
+Tombol "Kirim Ulang" hanya muncul untuk `failed` (`page.tsx:547`). Tombol "Edit" muncul untuk `processing`, tapi API menolaknya dengan 400.
+
+**F3. `handleRetry` mengirim seluruh objek item (tingkat: rendah).**
+`page.tsx:262-266` mengirim `...item`, termasuk `id`, `status`, `errorMessage`. API meneruskannya ke Firestore apa adanya (`ref.update({...updates})`), sehingga field `id` ikut tersimpan di dokumen. Tidak menyebabkan gagal kirim. Respons non-OK juga tidak ditampilkan ke user.
+
+**F4. Kecil:** tipe `status` tidak memuat `"cancelled"`, `colSpan={6}` padahal tabel punya 7 kolom, `.env.example` belum mencantumkan `NEXT_PUBLIC_API_URL`.
+
+---
+
+## 2. Usulan perubahan
+
+Urutan disarankan: B4 + B2 + B1 dulu (paling berdampak pada masalah utama), lalu A1/A2, lalu sisanya.
+
+### [x] P1 — Baileys: teruskan pesan error asli (B4)
+
+`WAWA-Forwarder/src/api/controllers/message.controller.ts`
+
+```ts
+} catch (error: any) {
+  console.error("[Baileys API] Gagal mengirim pesan:", error);
+  return res.status(500).json({
+    error: `Gagal mengirim pesan via Baileys: ${error?.message || "unknown"}`,
+  });
+}
+```
+
+Dampak: `errorMessage` di dashboard langsung menunjukkan penyebab. Risiko: tidak ada.
+
+### [x] P2 — Baileys: tolak kirim kalau socket belum `open` (B2, B5)
+
+`WAWA-Forwarder/src/api/index.ts`: simpan status koneksi, set `false` saat `close`.
+
+```ts
+let isConnected = false;
+export const setConnected = (v: boolean) => { isConnected = v; };
+export const getSock = () => (isConnected ? currentSock : null);
+```
+
+`WAWA-Forwarder/src/whatsapp/event.ts`: panggil `setConnected(true)` di `connection === "open"` dan `setConnected(false)` di `connection === "close"`.
+
+Dampak: selama reconnect, endpoint membalas 503 `Client WhatsApp belum terhubung` (sudah ada di controller), bukan `Connection Closed`. Jadwal tetap `failed`, tapi alasannya jelas. Dikombinasikan dengan P5 (retry otomatis), jadwal akan terkirim di menit berikutnya setelah tersambung lagi.
+
+Opsional: pindahkan `startApiServer` ke `main.ts` supaya Express selalu listen sejak start, lalu `/health` ikut melaporkan `connected: isConnected`.
+
+### [x] P3 — Baileys: tunggu ack server untuk newsletter (B1)
+
+ID pesan tidak bisa ditentukan sendiri: di fork ini `sendMessage` menimpa opsi `messageId` (`messages-send.js` baris 1240–1241). ID baru diketahui dari `result.key.id` setelah `sendMessage` selesai, sedangkan ack bisa datang lebih dulu. Karena itu ack ditampung sejak sebelum kirim, lalu dicocokkan.
+
+Helper di `WAWA-Forwarder/src/api/controllers/message.controller.ts` (atau `src/utils/`):
+
+```ts
+// Newsletter dikirim tanpa menunggu ack, jadi tampung node ack dari server lalu cocokkan ID-nya.
+function collectAcks(sock: any) {
+  const acks = new Map<string, any>();
+  const waiters = new Map<string, (node: any) => void>();
+  const onAck = (node: any) => {
+    const id = node.attrs?.id;
+    if (!id) return;
+    const waiter = waiters.get(id);
+    if (waiter) waiter(node);
+    else acks.set(id, node);
+  };
+  sock.ws.on("CB:ack,class:message", onAck);
+
+  return {
+    wait(msgId: string, timeoutMs = 15000) {
+      return new Promise<void>((resolve, reject) => {
+        const settle = (node: any) => {
+          clearTimeout(timer);
+          waiters.delete(msgId);
+          if (node.attrs.error) reject(new Error(`Ditolak server WhatsApp (ack error ${node.attrs.error})`));
+          else resolve();
+        };
+        const timer = setTimeout(() => {
+          waiters.delete(msgId);
+          reject(new Error("Tidak ada ack dari server WhatsApp"));
+        }, timeoutMs);
+        const early = acks.get(msgId);
+        if (early) settle(early);
+        else waiters.set(msgId, settle);
+      });
+    },
+    stop() {
+      sock.ws.off("CB:ack,class:message", onAck);
+    },
+  };
+}
+```
+
+Pemakaian di `handleSendMessage`:
+
+```ts
+const isNewsletter = channelJid.endsWith("@newsletter");
+const acks = isNewsletter ? collectAcks(sock) : null;
+try {
+  const result = await sock.sendMessage(channelJid, payload);
+  if (acks && result?.key?.id) await acks.wait(result.key.id);
+  return res.json({ status: "success", data: result });
+} finally {
+  acks?.stop();
+}
+```
+
+Dampak: status `posted` benar-benar berarti diterima server. Penolakan muncul sebagai `failed` dengan kode error.
+Sudah dicek: `sock.ws` adalah turunan `EventEmitter` (`lib/Socket/Client/types.js`), jadi `on`/`off` tersedia. Perlu diverifikasi saat penerapan: server memang mengirim `ack` untuk pesan newsletter yang **sukses**. Kalau ternyata tidak, aturan timeout diubah menjadi "anggap sukses kalau tidak ada ack error dalam N detik".
+
+### [x] P4 — Baileys: validasi unduhan media (B3)
+
+```ts
+const response = await fetch(mediaUrl, { signal: AbortSignal.timeout(30000) });
+if (!response.ok) throw new Error(`Gagal unduh media (HTTP ${response.status})`);
+const contentType = response.headers.get("content-type") || "";
+if (!contentType.startsWith(mediaType === "image" ? "image/" : "video/")) {
+  throw new Error(`URL media bukan ${mediaType} (content-type: ${contentType})`);
+}
+```
+
+Dampak: media rusak tidak terkirim diam-diam, dan errornya jelas.
+
+### [x] P5 — API: timeout, recovery `processing`, dan retry otomatis (A1, A2, A3)
+
+`WAWA-Forwarder-API/src/controllers/schedule.controller.ts`
+
+1. Tambah `signal: AbortSignal.timeout(90_000)` pada `fetch(BAILEYS_URL)`.
+2. Baca respons sebagai teks dulu, lalu `JSON.parse` dalam `try`. Kalau gagal, pakai `HTTP <status>: <potongan teks>` sebagai error.
+3. Di awal `runScheduleRunner`, kembalikan jadwal `processing` yang `updatedAt`-nya lebih dari 10 menit ke `pending`. Catatan: ada sedikit risiko terkirim dua kali kalau pesan sebenarnya sudah sampai.
+4. Retry otomatis untuk error sementara (503 / timeout / connection refused): kembalikan ke `pending` dengan `scheduledAt = now + 1 menit` selama `retryCount < 3`, baru `failed` setelahnya. Field `retryCount` sudah ada tapi belum dipakai.
+
+Perlu keputusan: batas retry (usulan 3x) dan apakah poin 3 (risiko dobel kirim) diterima.
+
+### [x] P6 — Frontend: mode Direct URL lewat `/api/upload/url` (F1)
+
+`src/app/dashboard/schedule/page.tsx`, di `handleSubmit`: kalau `uploadSource === "url"` dan URL bukan URL R2 yang sudah ada (bukan hasil edit), panggil `POST /api/upload/url` lalu pakai `mediaUrl`/`mediaKey` hasilnya. Dampak: URL yang tidak valid langsung ditolak saat menyimpan, dan media aman di R2 saat jadwal jalan.
+
+### [x] P7 — Frontend: rapikan retry dan status (F2, F3, F4)
+
+- `handleRetry`: kirim hanya `{ scheduledAt: Date.now() }` (API sudah memaksa `status: "pending"`), dan tampilkan error kalau respons tidak OK.
+- Sembunyikan tombol "Edit" untuk status `processing`. Setelah P5 poin 3, jadwal `processing` pulih sendiri.
+- Tambah `"cancelled"` ke tipe status, perbaiki `colSpan={7}`, tambah `NEXT_PUBLIC_API_URL=` ke `.env.example`.
+
+### [x] P8 — Pin versi dependency (B6)
+
+Ganti `@latest` dengan versi yang sekarang terpasang: `npm:@itsliaaa/baileys@0.3.18-final` di bot, dan versi `elysia` yang ada di `bun.lock` di API.
+
+---
+
+## 3. Catatan penerapan
+
+Perbedaan dari rancangan di bagian 2:
+
+- **P3:** `sock.ws` di-cast ke `any` karena typing `WebSocketClient` di fork ini tidak mewarisi `EventEmitter` (runtime-nya iya). Listener ack baru dipasang setelah media selesai diunduh, tepat sebelum `sendMessage`.
+- **P5 poin 3:** jadwal yang tertahan di `processing` > 10 menit dijadikan **`failed`**, bukan `pending`, dengan pesan "cek saluran sebelum kirim ulang". Tujuannya menghindari dobel posting. User kirim ulang manual.
+- **P5 poin 4:** retry otomatis (maks 3x, jeda 1 menit) hanya untuk error yang **pasti belum terkirim**: HTTP 503 dari bot (socket reconnect) dan kegagalan koneksi ke bot. Error 500 dari bot, timeout 90 detik, dan error setelah pesan sukses terkirim langsung `failed`. Query `processing` difilter `updatedAt` di kode supaya tidak butuh composite index Firestore.
+- **P5 tambahan:** edit/kirim ulang manual (`PUT /api/schedule/:id`) me-reset `retryCount` ke 0.
+- **P6:** URL dianggap baru (lalu disalin ke R2) kalau `mediaKey` kosong. Mengetik di input URL mengosongkan `mediaKey`. Edit jadwal tanpa mengubah URL R2 tidak meng-upload ulang.
+- **P7:** tombol Edit hanya untuk `pending`/`failed`.
+
+Validasi yang sudah dijalankan: `tsc --noEmit` bersih di API dan dashboard, `eslint` bersih di halaman schedule. Di bot, `tsc` hanya menyisakan 6 error lama di `src/auth.ts`, sama dengan sebelum perubahan.
+
+Yang perlu dites manual:
+
+1. Kirim jadwal teks dan gambar ke saluran "Testing (Dev Only)", pastikan muncul dan status `posted`. Kalau semua jadwal jadi `failed` dengan "Tidak ada ack dari server WhatsApp", berarti server tidak mengirim ack untuk pesan sukses, dan P3 perlu diubah ke mode "anggap sukses kalau tidak ada ack error".
+2. Matikan koneksi bot (putus internet sebentar) saat ada jadwal jatuh tempo. Status harus jadi `pending` dengan catatan retry, lalu `posted` setelah tersambung lagi.
+3. Buat jadwal dengan Direct URL yang bukan gambar (misalnya halaman web). Harus ditolak saat simpan.
+
+## 4. Temuan keamanan (di luar masalah kirim)
+
+Belum diusulkan perbaikan detailnya. Dicatat supaya tidak terlupa:
+
+- **API `GET/POST /api/whitelist` dan `DELETE /api/whitelist/:id` tanpa autentikasi** (`WAWA-Forwarder-API/src/routes/whitelist.routes.ts`, tidak memakai `authPlugin`). Siapa pun yang tahu URL API bisa menambahkan emailnya ke whitelist lalu login ke dashboard. **Prioritas tinggi.**
+- `POST /api/messages/send` di bot tanpa autentikasi. Kalau port bot terbuka ke internet, siapa pun bisa mengirim pesan atas nama akun WA. Usulan: shared secret di header, atau pastikan port hanya bisa diakses dari API.
+- SSE mengirim Firebase ID token lewat query string (`?token=`), sehingga token bisa tercatat di log proxy/server.
+- CORS SSE di API memakai `Access-Control-Allow-Origin: *` yang ditulis manual (`schedule.controller.ts:82`), berbeda dari konfigurasi `FRONTEND_URL`.
+- Bot: kredensial service account Google (`src/config/saung-kampung-sawah-gsheet.json`) ter-commit di git (sudah dicatat di `WAWA-Forwarder/AGENTS.md`).
+
+---
+
+## 5. Insiden 2026-10-25: jadwal `test213` gagal dengan "Unable to connect"
+
+### Arti pesan error
+
+`Unable to connect. Is the computer able to access the url?` adalah error bawaan `fetch` di Bun. Artinya API tidak bisa membuka koneksi ke bot Baileys di `BAILEYS_API_URL` (port tertutup, bot mati, atau alamat salah). Pesan ini tidak menyebut URL tujuannya, jadi sulit dilacak.
+
+### Penyebab sebenarnya: dua API berebut jadwal yang sama
+
+- Dokumen di Firestore: `status: failed`, `retryCount: 1`, tanpa catatan "retry otomatis", dan `scheduledAt` tidak bergeser. Itu pola **kode API lama**. Padahal API lokal sudah menjalankan kode baru (file berubah pukul 11:16–11:17, proses start 11:21), dan kode baru pasti mengembalikan error koneksi ke `pending` dengan catatan retry.
+- API production `https://scheduler-api.mismail.my.id` online dan memakai project Firebase yang sama (`wawa-forwarder`) serta koleksi yang sama (`schedules`).
+- Kesimpulan: cron **API production** (kode lama) mengklaim jadwal lebih dulu, lalu gagal menghubungi bot-nya sendiri. API lokal tidak pernah memprosesnya, makanya console API lokal kosong.
+- Ini juga kemungkinan besar penyebab "kadang gagal" selama ini: setiap kali API lokal dan production jalan bersamaan, jadwal dikirim lewat instance mana pun yang lebih cepat mengklaim, termasuk instance yang bot-nya tidak bisa dihubungi.
+
+### Perubahan yang diterapkan
+
+### [x] P9 — API: koleksi jadwal per environment + penanda instance
+
+- Env baru `SCHEDULE_COLLECTION` (default `schedules`). Lokal disarankan `schedules_dev`.
+- Env baru `INSTANCE_NAME` (default `hostname:PORT`). Instance yang mengklaim jadwal dicatat di field `processedBy`.
+- Webhook `baileys-callback` ikut memakai koleksi dari env (sebelumnya hardcode `schedules`).
+- Didokumentasikan di `.env.example` API.
+
+### [x] P10 — Log yang jelas di API dan bot
+
+API (`schedule.controller.ts`, `index.ts`):
+- Saat start: menampilkan instance, koleksi, `BAILEYS_API_URL`, lalu langsung cek `GET {BAILEYS_API_URL}/health`.
+- Per jadwal: `📤 Mengirim` (tujuan, media, percobaan ke-N, URL bot), `✅ Sukses` (durasi, msgId), `❌ Gagal` (durasi, HTTP status, pesan), lalu `🔁 retry` atau `⛔ failed`. Jadwal yang sudah diklaim instance lain dicatat `⏭️`.
+- Error koneksi sekarang berbunyi `Tidak bisa terhubung ke Baileys di <URL> [kode]: ...`.
+
+Bot (`api/index.ts`, `message.controller.ts`, `event.ts`, `main.ts`):
+- Express **langsung listen saat bot start**, tidak menunggu WhatsApp `open`. Selama connect/reconnect, API mendapat 503 (di-retry otomatis), bukan connection refused.
+- Log setiap request: method, path, status, durasi.
+- Log per langkah kirim dengan ID jadwal: permintaan masuk, media terunduh (ukuran), terkirim ke socket (msgId), ack server diterima, berhasil/gagal beserta langkah yang gagal. Respons error menyebut langkahnya, mis. `Gagal menunggu ack server WhatsApp: ...`.
+- Log disconnect menyebut kode dan nama alasan (`DisconnectReason`).
+- `/health` menampilkan `connected`, `waUser`, `lastConnectedAt`, `lastDisconnect`, `uptimeSec`.
+
+### [x] P11 — Dashboard: detail error bisa diklik
+
+Klik teks error di tabel jadwal untuk melihat pesan lengkap, jumlah percobaan, `processedBy`, waktu update, dan ID jadwal.
+
+### Yang perlu kamu lakukan
+
+1. **Restart bot** (`npm run dev` di `WAWA-Forwarder`). Bot sempat crash saat reload karena file setengah jadi, dan `node --watch` menunggu perubahan file berikutnya.
+2. ~~Tambahkan `SCHEDULE_COLLECTION=schedules_dev` ke `WAWA-Forwarder-API/.env.local`~~ Sudah ditambahkan (beserta `INSTANCE_NAME=lokal-sunmali`). API perlu di-restart manual karena `bun --watch` tidak memuat ulang `.env`. Tes berikutnya (jadwal `tests`) kembali gagal dengan `processedBy` kosong, yang mengonfirmasi jadwal diambil API production. Catatan: dashboard lokal akan menampilkan daftar kosong karena koleksinya baru.
+3. **Production:** API production masih menjalankan kode lama dan saat ini tidak bisa menghubungi bot-nya. Perlu dicek di mana bot production berjalan dan apakah `BAILEYS_API_URL` di server production benar. Ingat juga: satu sesi WhatsApp tidak bisa dipakai bersamaan oleh bot lokal dan bot production.
+
+### [x] P12 — Query tanpa composite index + penanda environment di dashboard
+
+Masalah: setelah memakai `schedules_dev`, daftar jadwal di dashboard lokal kosong. Index komposit Firestore dibuat **per nama koleksi**, dan `schedules_dev` belum punya index `uid + scheduledAt` (daftar) maupun `status + postedAt` (cleanup). Query gagal dengan `FAILED_PRECONDITION`, sedangkan dashboard mengabaikan respons error tanpa pesan. Pengiriman sendiri sudah berjalan: 3 jadwal di `schedules_dev` berstatus `posted` oleh `lokal-sunmali`.
+
+Perubahan:
+- API `getAllSchedules`: hanya filter sama-dengan (`uid`, opsional `status`), lalu diurutkan `scheduledAt` desc di kode.
+- API `runScheduleCleanup`: query `status == posted`, filter `postedAt` di kode.
+- Sekarang koleksi apa pun (`schedules`, `schedules_dev`, dll.) jalan tanpa perlu membuat index. Satu-satunya query dengan range (`status == pending` + `scheduledAt <=`) terbukti jalan tanpa index tambahan.
+- `GET /api/info` menambahkan `instance` dan `scheduleCollection`. Footer dashboard menampilkan `Data: <koleksi>` (warna amber kalau bukan `schedules`), jadi langsung kelihatan sedang memakai data lokal atau production.
+- Halaman jadwal menampilkan banner merah kalau daftar gagal dimuat.
+
+Pemisahan environment: dashboard lokal (`.env.local` → `localhost:6100`) memakai API lokal → `schedules_dev`. Dashboard production (`.env.production` → `scheduler-api.mismail.my.id`) memakai API production → `schedules` (default kalau `SCHEDULE_COLLECTION` tidak diset).
+
+### [x] P13 — Dashboard: perbaikan warning React dan UX form jadwal
+
+Bug:
+- **Warning "uncontrolled input to be controlled"**: input file dan input URL berada di posisi yang sama dalam ternary, sehingga React memakai ulang elemen `<input>` yang sama dan `value` berpindah antara `undefined` dan string. Sekarang keduanya elemen berbeda dengan `key` masing-masing.
+- `setListError is not defined` di console hanya terjadi sesaat waktu hot reload di tengah pengeditan file. Kodenya sudah benar.
+
+UX (`src/app/dashboard/schedule/page.tsx`):
+- Tipe pesan berupa tombol pilihan Teks / Gambar / Video. Ganti tipe akan mengosongkan media.
+- Area drag & drop untuk upload, validasi format (JPG/PNG/WEBP, MP4) dan ukuran (maks 50 MB, sama dengan API) sebelum upload.
+- Preview gambar/video beserta nama dan ukuran file, plus tombol ✕ untuk menghapus media. Saat edit, media yang sudah tersimpan ikut tampil sebagai preview, dan ✕ untuk menggantinya.
+- Tab "Dari URL" punya tombol ✕ dan keterangan bahwa link harus langsung ke file.
+- Tombol waktu cepat (+5 menit, +1 jam, Besok 05:00), keterangan "dikirim X menit lagi", dan peringatan kalau waktunya sudah lewat.
+- Penghitung karakter. Saat ada media, batasnya 1024 (batas caption WhatsApp) dan tombol simpan dinonaktifkan kalau lewat batas.
+- Notifikasi sukses/gagal tidak lagi memakai `alert()`, tapi notifikasi kecil di pojok kanan bawah yang hilang sendiri. `confirm()` untuk hapus/kirim ulang tetap dipakai.
+- Detail error (percobaan, diproses oleh, waktu update, ID) tampil langsung di baris tabel saat teks error diklik.
+- Status dalam Bahasa Indonesia (Menunggu, Mengirim, Terkirim, Gagal, Dibatalkan), kolom media berlabel Teks/Gambar/Video.
+- Klik Edit menggulir halaman ke form dan menandai baris yang sedang diedit. Empty state membedakan "memuat", "gagal dimuat", dan "belum ada jadwal". Banner error daftar punya tombol "Coba lagi".
+
+Catatan: menghapus media saat edit lalu menyimpan tidak menghapus file lama di R2 (API hanya menghapus kalau `mediaKey` diganti dengan key baru). Dampaknya hanya file yatim di R2.
+
+### [x] P14 — Halaman login/welcome: UI, UX, copywriting, dan alur penolakan akses
+
+Bug di alur login (`src/context/AuthContext.tsx`):
+- **Penolakan memunculkan `alert` dua kali.** Login via popup memicu `loginWithGoogle` dan `onAuthStateChanged`, dan keduanya memeriksa domain/whitelist. Sekarang validasi hanya di `onAuthStateChanged`.
+- **API mati/restart mengeluarkan semua user.** Cek whitelist berkala menganggap error jaringan sebagai "tidak terdaftar". Sekarang status dibedakan `allowed` / `denied` / `error`, dan hanya `denied` yang mengeluarkan user. Saat login, `error` ditampilkan sebagai "Akses belum bisa diperiksa", bukan "belum terdaftar".
+- Semua `alert` diganti `authError` di context, ditampilkan di halaman login (domain salah, belum terdaftar, server tidak merespons, akses dicabut, popup diblokir). Menutup popup Google tidak dianggap error.
+- Popup Google memakai `hd=indahberbagi.org` dan `prompt=select_account`, jadi akun yayasan muncul lebih dulu dan user selalu bisa memilih akun.
+- Tombol login menampilkan "Memproses login..." dan nonaktif selama proses, bukan mengganti seluruh halaman dengan "Loading...".
+
+UI dan copy (`src/app/login/page.tsx`, `src/app/page.tsx`, `src/app/layout.tsx`):
+- Hero: gambar stok Unsplash, overlay blur, dan teks lorem ipsum diganti latar gradasi hijau (emerald → teal) dengan lingkaran dekoratif dan headline besar "Kabar baik, terkirim tepat waktu." (revisi atas permintaan: tanpa daftar poin, lebih sekilas). Responsif: di mobile tampil sebagai header di atas form, di desktop setengah layar kiri.
+- Form: judul "Masuk", petunjuk akun `@indahberbagi.org`, tombol Google gaya standar (ikon G berwarna, latar putih), pesan error inline yang bisa ditutup, dan info cara mendapat akses.
+- Nama produk diseragamkan menjadi "WAWA Scheduler" di login dan judul tab browser (sebelumnya campur: "WAWA-Scheduler", "WAWA Forwarder - Dashboard"). Sidebar dashboard masih bertuliskan "WAWA API".
+- Layar loading putih dengan teks "Memeriksa sesi login..." (sebelumnya latar gelap yang berkedip sebelum halaman putih). Redirect memakai `router.replace` supaya tombol Back tidak kembali ke halaman perantara.
+
+### [x] P15 — Dashboard: UI/UX profesional dan responsif di semua halaman
+
+Fondasi bersama (baru):
+- `src/lib/schedules.ts`: tipe `ScheduleItem`, label status/media dalam Bahasa Indonesia, `channelName`, format tanggal, `API_BASE_URL`.
+- `src/hooks/useSchedules.ts`: fetch + SSE realtime jadwal. Sebelumnya kode yang sama ditulis dua kali di Ringkasan dan Jadwal.
+- `src/components/icons.tsx`: ikon SVG garis, menggantikan emoji di navigasi.
+- `src/components/ui.tsx`: `PageHeader`, `Card`, `StatusBadge`, `Toast` + `useNotice`, `ErrorBanner`, kelas input/tombol standar.
+
+Layout (`dashboard/layout.tsx`):
+- Nama "WAWA Scheduler", menu berbahasa Indonesia (Ringkasan, Jadwal Postingan, Akun, Whitelist Email), ikon SVG, state aktif yang tenang (tanpa glow).
+- Status server dipindah ke bawah sidebar: indikator terhubung/tidak terhubung (dicek ulang tiap menit), versi API, dan label "data uji" kalau koleksi bukan `schedules`.
+- Header: tombol menu + nama aplikasi di mobile, dropdown profil (nama, email, peran, Akun, Keluar). Tombol logout ganda di sidebar dihapus. Escape menutup dropdown dan drawer.
+- Konten dibatasi `max-w-7xl` dengan padding responsif. Footer cukup "© Yayasan Indah Berbagi".
+
+Ringkasan (`dashboard/page.tsx`): disusun dari pertanyaan "adakah yang gagal?" dan "apa yang terkirim berikutnya?". Isinya: peringatan jadwal gagal dengan tautan ke filter Gagal, kartu postingan berikutnya (waktu + hitung mundur), jumlah per status, dan aktivitas 24 jam berupa daftar responsif (sebelumnya memaksa lebar minimum 700px dan scroll horizontal).
+
+Jadwal (`dashboard/schedule/page.tsx`): memakai komponen bersama, tabel 7 kolom diganti daftar responsif (status dan aksi turun ke bawah di HP), filter status dengan jumlah (Semua / Menunggu / Gagal / Terkirim), `?status=failed` dari halaman Ringkasan, dan tombol simpan/batal di bagian bawah form.
+
+Akun: baris info yang menumpuk rapi di HP, penjelasan peran, tombol salin ID pengguna, dan bagian "Keluar" terpisah.
+
+Whitelist: input dengan akhiran `@indahberbagi.org` (cukup ketik nama, email lengkap juga diterima), validasi inline (domain, duplikat), notifikasi menggantikan `alert`, daftar responsif urut terbaru, label "Super Admin" untuk akun pemilik, dan konfirmasi hapus yang menyebut efeknya (user langsung keluar).
+
+Validasi: `tsc --noEmit`, `eslint src`, dan `next build --webpack` berhasil.
+
+### [x] P16 — Antrean kirim, preset waktu, auth whitelist, dan persiapan production
+
+- **Ringkasan:** kartu "Postingan berikutnya" diganti "Antrean kirim". Jadwal terdekat tampil besar (jam, label hari, hitung mundur, isi pesan), 4 jadwal berikutnya tampil sebagai daftar ringkas, lalu tautan "+N jadwal lainnya" ke `?status=pending`. Kartu status mendapat bar proporsi.
+- **Jadwal:** preset waktu ditambah "+1 menit" dan "+2 menit".
+- **API, keamanan:** `GET/POST/DELETE /api/whitelist` sebelumnya tanpa autentikasi, jadi siapa pun bisa menambahkan emailnya sendiri lalu masuk dashboard. Sekarang wajib token Firebase yang valid dan email Super Admin (`authPlugin` kini juga mengembalikan `email`). `/check` tidak berubah. Sudah dites: tanpa token dan token palsu → 401.
+- **Lockfile:** spesifikasi `baileys` (bot: `package-lock.json`, `bun.lock`) dan `elysia` (API: `bun.lock`) disamakan dengan versi yang dipin. Versi yang ter-resolve tidak berubah. `bun install --frozen-lockfile` lolos di keduanya.
+
+## 6. Checklist production (2026-10-25)
+
+Sudah diverifikasi:
+- Dashboard: `tsc`, `eslint src`, `next build --webpack` berhasil.
+- API: `tsc` bersih, `bun build` berhasil.
+- Bot: `bun build` berhasil. `tsc` hanya menyisakan 6 error lama di `src/auth.ts` yang sudah ada sebelumnya dan tidak memengaruhi build (bun tidak melakukan type-check).
+- Jalur kirim sukses sudah teruji lokal: jadwal di `schedules_dev` berstatus `posted` lewat `lokal-sunmali` dengan kode ack-wait (P3) aktif.
+
+Belum bisa diverifikasi dari sini:
+- Halaman Whitelist dengan akun Super Admin (butuh token login asli).
+- Tampilan di browser untuk semua halaman yang dirombak.
+- Kirim media (gambar/video) ke saluran dengan kode baru.
+
+Catatan yang sudah ada sebelumnya:
+- `npm ci` di bot gagal dengan ERESOLVE (`baileys` meminta `better-sqlite3@^11`, project memakai `^12`). Lockfile versi HEAD juga gagal dengan error yang sama. Pakai `bun install` atau `npm install --legacy-peer-deps`.
+- Endpoint bot `POST /api/messages/send` masih tanpa autentikasi. Pastikan port bot (6101) tidak terbuka ke internet, hanya bisa diakses API.
+
+Langkah deploy:
+1. Matikan bot lokal sebelum menyalakan bot di server. Satu sesi WhatsApp tidak bisa jalan di dua tempat.
+2. API production: jangan set `SCHEDULE_COLLECTION` (default `schedules`). Opsional `INSTANCE_NAME=production`. Saat start, log harus menampilkan `Koleksi jadwal : schedules` dan `✅ Baileys bisa dihubungi`.
+3. Urutan: bot → API → dashboard (`bun run deploy`).
+4. Setelah naik: buka `/api/info`, cek footer sidebar dashboard ("Server terhubung", tanpa label "data uji"), lalu kirim satu jadwal "+1 menit" ke saluran Testing.
