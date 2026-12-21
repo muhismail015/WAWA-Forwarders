@@ -1,10 +1,13 @@
 import Database from "better-sqlite3";
 import fs from "fs";
+import path from "path";
 import type { Database as BetterSqlite3Database } from "better-sqlite3";
 
-fs.mkdirSync("data", { recursive: true });
+// Di Docker DATA_DIR=/data (volume persisten). Lokal default ke ./data.
+const DATA_DIR = process.env.DATA_DIR || "data";
+fs.mkdirSync(DATA_DIR, { recursive: true });
 
-const db: BetterSqlite3Database = new Database("data/session.db");
+const db: BetterSqlite3Database = new Database(path.join(DATA_DIR, "session.db"));
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS wa_creds (

@@ -1,15 +1,16 @@
 import { doc, getDoc, setDoc } from "firebase/firestore";
-import { db } from "../config/firebase.js"; // Import 'db' dari config Anda
+import { getDb } from "../config/firebase.js";
+import { eduwisataStateDocId } from "./eduwisataStateDoc.js";
 
 const COLLECTION_NAME = "bot_settings";
-const DOC_ID = "eduwisata_state";
+const DOC_ID = eduwisataStateDocId(process.env.APP_ENV);
 
 /**
  * Mengambil indeks baris terakhir yang sudah terkirim dari Firebase
  */
 export async function getLastProcessedRow(): Promise<number | null> {
   try {
-    const docRef = doc(db, COLLECTION_NAME, DOC_ID);
+    const docRef = doc(getDb(), COLLECTION_NAME, DOC_ID);
     const docSnap = await getDoc(docRef);
 
     if (docSnap.exists()) {
@@ -28,7 +29,7 @@ export async function getLastProcessedRow(): Promise<number | null> {
  */
 export async function setLastProcessedRow(rowNumber: number): Promise<void> {
   try {
-    const docRef = doc(db, COLLECTION_NAME, DOC_ID);
+    const docRef = doc(getDb(), COLLECTION_NAME, DOC_ID);
     await setDoc(
       docRef,
       {

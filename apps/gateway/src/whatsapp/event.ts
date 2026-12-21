@@ -6,6 +6,25 @@ import { isWhitelisted } from "../database/whitelist.js";
 import { addToQueue } from "../queue/messageQueue.js";
 import { markDisconnected, setActiveSock } from "../api/index.js";
 import { checkAndSendEduwisata } from "./automations/eduwisata.js";
+import { shouldReconnect } from "./reconnect.js";
+import { isProduction } from "./sendGuard.js";
+import { maybeRequestPairingCode, normalizePairingNumber } from "./pairing.js";
+
+// Khusus non-production: bantu mengisi DEV_ALLOWED_JIDS dengan menampilkan grup yang diikuti nomor ini.
+async function logDevJidHints(sock: any) {
+  try {
+    const groups = Object.values(await sock.groupFetchAllParticipating()) as any[];
+    console.log(
+      `🧭 [dev] Grup yang diikuti nomor ini (${groups.length}). Salin JID grup DEV ke DEV_ALLOWED_JIDS:`,
+    );
+    for (const g of groups) console.log(`   ${g.id}  ${g.subject ?? ""}`);
+    console.log(
+      "🧭 [dev] Nomor tester: kirim pesan ke bot, lalu salin JID dari log '🚫 [sendGuard] Kirim ke ... diblokir'.",
+    );
+  } catch (err) {
+    console.warn("⚠️ Gagal mengambil daftar grup untuk DEV_ALLOWED_JIDS:", err);
+  }
+}
 
 export function registerEvents(sock: any) {
   sock.ev.on("messages.upsert", async ({ messages }: { messages: any[] }) => {
@@ -71,17 +90,23 @@ export function registerEvents(sock: any) {
       const { connection, lastDisconnect, qr } = update;
 
       if (qr) {
-        console.clear();
-        console.log("📱 Scan QR berikut:");
+        if (normalizePairingNumber(process.env.WA_PAIRING_NUMBER)) {
+          // Mode kode pairing (WA_PAIRING_NUMBER diisi): QR tidak dicetak.
+          maybeRequestPairingCode(sock);
+        } else {
+          console.clear();
+          console.log("📱 Scan QR berikut:");
 
-        qrcode.generate(qr, {
-          small: true,
-        });
+          qrcode.generate(qr, {
+            small: true,
+          });
+        }
       }
 
       if (connection === "open") {
         console.log(`✅ CONNECTED sebagai ${sock.user?.id ?? "-"}`);
         setActiveSock(sock);
+        if (!isProduction(process.env.APP_ENV)) logDevJidHints(sock);
         checkAndSendEduwisata(sock);
       }
 
@@ -111,14 +136,18 @@ export function registerEvents(sock: any) {
         );
         markDisconnected(sock, reason);
 
-        const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+        if (statusCode === DisconnectReason.connectionReplaced) {
+          console.log(
+            "🛑 Sesi WA dibuka instance lain (440). Tidak reconnect: pastikan hanya 1 gateway yang jalan.",
+          );
+        }
 
-        if (shouldReconnect) {
+        if (shouldReconnect(statusCode)) {
           console.log("🔌 Mencoba menyambung kembali dalam 5 detik...");
           setTimeout(() => {
             process.emit("restart"); // Memicu listener di main.ts
           }, 5000);
-        } else {
+        } else if (statusCode === DisconnectReason.loggedOut) {
           console.log(
             "🚫 Terkeluar (Logged Out). Silakan hapus database session untuk scan ulang.",
           );

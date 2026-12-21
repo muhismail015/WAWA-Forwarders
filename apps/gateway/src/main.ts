@@ -2,6 +2,7 @@ import { clearOldMessages, clearOldRawMessages } from "./database/messages.js";
 import { createClient } from "./whatsapp/client.js";
 import { registerEvents } from "./whatsapp/event.js";
 import { startApiServer } from "./api/index.js";
+import { handleBlockedRejection } from "./whatsapp/sendGuard.js";
 import moment from "moment-timezone";
 moment.locale("id");
 moment.tz.setDefault("Asia/Jakarta");
@@ -11,6 +12,8 @@ async function start() {
   const sock = await createClient();
   registerEvents(sock);
 }
+
+process.on("unhandledRejection", handleBlockedRejection);
 
 process.on("restart", () => {
   console.log("🔄 Melakukan restart koneksi...");
