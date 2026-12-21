@@ -2,6 +2,7 @@ import express from "express";
 import type makeWASocket from "baileys";
 import { CONFIG } from "../config/index.js";
 import { createMessageRouter } from "./routes/message.router.js";
+import { createNewsletterRouter } from "./routes/newsletter.router.js";
 import { webhookEduwisata } from "./routes/webhook.router.js";
 import { requireGatewayToken } from "./auth.js";
 
@@ -75,6 +76,9 @@ export function startApiServer() {
 
   // Mount API Routers
   app.use("/api/messages", createMessageRouter(getSock));
+
+  // Uji coba statistik channel (baca saja)
+  app.use("/api/newsletters", createNewsletterRouter(getSock));
 
   // Eduwisata webhook route
   app.use("/api/webhook", webhookEduwisata(getSock));
