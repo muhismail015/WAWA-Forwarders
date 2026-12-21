@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPayloads, validatePoll } from "./buildPayloads.js";
+import { buildPayloads, songLinkError, validatePoll, voiceNoteError } from "./buildPayloads.js";
 
 const buf = Buffer.from("x");
 
@@ -34,17 +34,51 @@ test("polling boleh banyak pilihan memakai selectableCount 0", () => {
   assert.equal((p as any).poll.selectableCount, 0);
 });
 
-test("audio tanpa teks: satu pesan audio", () => {
-  assert.deepEqual(buildPayloads({ mediaType: "audio", text: "", media: { buffer: buf, mimetype: "audio/mpeg" } }), [
-    { audio: buf, mimetype: "audio/mpeg", ptt: false },
+test("pesan suara tanpa teks: satu voice note ogg/opus", () => {
+  assert.deepEqual(buildPayloads({ mediaType: "audio", text: "", media: { buffer: buf, mimetype: "audio/ogg" } }), [
+    { audio: buf, mimetype: "audio/ogg; codecs=opus", ptt: true },
   ]);
 });
 
-test("audio dengan teks pengantar: teks dulu, lalu audio", () => {
+test("pesan suara dengan teks pengantar: teks dulu, lalu voice note", () => {
   assert.deepEqual(
-    buildPayloads({ mediaType: "audio", text: "Murottal pagi", media: { buffer: buf, mimetype: "audio/mp4" } }),
-    [{ text: "Murottal pagi" }, { audio: buf, mimetype: "audio/mp4", ptt: false }],
+    buildPayloads({ mediaType: "audio", text: "Kajian pagi", media: { buffer: buf, mimetype: "audio/ogg" } }),
+    [{ text: "Kajian pagi" }, { audio: buf, mimetype: "audio/ogg; codecs=opus", ptt: true }],
   );
+});
+
+test("voiceNoteError hanya menerima ogg/opus", () => {
+  assert.equal(voiceNoteError("audio/ogg"), null);
+  assert.equal(voiceNoteError("audio/opus"), null);
+  assert.match(voiceNoteError("audio/mpeg") ?? "", /ogg/);
+  assert.match(voiceNoteError("audio/mp4") ?? "", /ogg/);
+});
+
+test("lagu tanpa pengantar: link saja", () => {
+  assert.deepEqual(buildPayloads({ mediaType: "link", text: "", linkUrl: "https://youtu.be/abc" }), [
+    { text: "https://youtu.be/abc" },
+  ]);
+});
+
+test("lagu dengan pengantar: pengantar, baris kosong, link", () => {
+  assert.deepEqual(
+    buildPayloads({ mediaType: "link", text: " Lagu pagi ", linkUrl: "https://open.spotify.com/track/x" }),
+    [{ text: "Lagu pagi\n\nhttps://open.spotify.com/track/x" }],
+  );
+});
+
+test("songLinkError: hanya https YouTube/Spotify", () => {
+  for (const ok of [
+    "https://www.youtube.com/watch?v=a",
+    "https://youtube.com/watch?v=a",
+    "https://m.youtube.com/watch?v=a",
+    "https://music.youtube.com/watch?v=a",
+    "https://youtu.be/a",
+    "https://open.spotify.com/track/a",
+    "https://spotify.link/a",
+  ]) assert.equal(songLinkError(ok), null, ok);
+  for (const bad of ["", "bukan url", "http://youtu.be/a", "https://evil.com/a", "https://youtube.com.evil.com/a", "https://user@evil.com"])
+    assert.notEqual(songLinkError(bad), null, bad);
 });
 
 test("validatePoll menolak pertanyaan kosong, opsi < 2, > 12, kosong, atau dobel", () => {

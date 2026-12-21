@@ -1,6 +1,12 @@
 import type { Request, Response } from "express";
 import type { WASocketInstance } from "../index.js";
-import { buildPayloads, validatePoll, type PostType } from "./buildPayloads.js";
+import {
+  buildPayloads,
+  songLinkError,
+  validatePoll,
+  voiceNoteError,
+  type PostType,
+} from "./buildPayloads.js";
 
 const ACK_TIMEOUT_MS = 15000;
 const MEDIA_FETCH_TIMEOUT_MS = 30000;
@@ -120,6 +126,14 @@ export const handleSendMessage = (getSock: () => WASocketInstance | null) => {
         }
       }
 
+      if (mediaType === "link") {
+        const invalid = songLinkError(mediaUrl || "");
+        if (invalid) {
+          console.error(`${tag} ❌ Ditolak: ${invalid}`);
+          return res.status(400).json({ error: invalid });
+        }
+      }
+
       let media: { buffer: Buffer; mimetype: string } | undefined;
       if ((mediaType === "image" || mediaType === "video" || mediaType === "audio") && mediaUrl) {
         step = "mengunduh media";
@@ -127,9 +141,19 @@ export const handleSendMessage = (getSock: () => WASocketInstance | null) => {
         console.log(
           `${tag} 🖼️ Media terunduh: ${(media.buffer.length / 1024).toFixed(0)} KB, ${media.mimetype} (${elapsed()})`,
         );
+        if (mediaType === "audio") {
+          const invalid = voiceNoteError(media.mimetype);
+          if (invalid) throw new Error(invalid);
+        }
       }
 
-      const payloads = buildPayloads({ mediaType, text: text || "", media, poll });
+      const payloads = buildPayloads({
+        mediaType,
+        text: text || "",
+        media,
+        poll,
+        linkUrl: mediaType === "link" ? mediaUrl : undefined,
+      });
 
       if (isNewsletter) acks = collectAcks(sock);
 
