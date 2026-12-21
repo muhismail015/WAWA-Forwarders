@@ -1,0 +1,29 @@
+name: Stop staging
+
+# Jalankan manual (Actions → Stop staging → Run workflow) setelah dev di-merge ke main.
+# Menghentikan wa-gateway-staging & wa-api-staging di Dokploy.
+# Push berikutnya ke dev hanya menyalakan app yang berubah; app lain dinyalakan lewat tombol Deploy di Dokploy.
+# Worker dashboard staging dibiarkan (tidak berbiaya saat idle).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stop:
+    runs-on: ubuntu-latest
+    env:
+      DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+      DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stop wa-gateway-staging
+        env:
+          APP_ID: ${{ secrets.DOKPLOY_GATEWAY_STAGING_APP_ID }}
+        run: bash .github/scripts/dokploy.sh stop "$APP_ID"
+      - name: Stop wa-api-staging
+        env:
+          APP_ID: ${{ secrets.DOKPLOY_API_STAGING_APP_ID }}
+        run: bash .github/scripts/dokploy.sh stop "$APP_ID"
