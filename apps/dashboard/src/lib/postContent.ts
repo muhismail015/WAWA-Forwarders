@@ -22,9 +22,16 @@ const NO_TEXT: Partial<Record<MediaType, string>> = {
 };
 
 // Satu baris ringkasan isi postingan untuk daftar dan ringkasan
-export function postSummary(item: { mediaType: MediaType; text: string; poll?: PollData | null }): string {
+export function postSummary(item: {
+  mediaType: MediaType;
+  text: string;
+  poll?: PollData | null;
+  mediaUrl?: string | undefined;
+}): string {
   if (item.mediaType === "poll" && item.poll) return `Polling: ${item.poll.question}`;
   if (item.text.trim()) return item.text;
+  // Jadwal jenis "Lagu" lama (dihapus, design.md §12): link-nya ada di mediaUrl
+  if ((item.mediaType as string) === "link" && item.mediaUrl) return item.mediaUrl;
   return NO_TEXT[item.mediaType] ?? "(tanpa isi)";
 }
 

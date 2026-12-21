@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
-import Link from "next/link";
 import { outlineButton, primaryButton } from "@/components/buttonStyles";
 import { AlertIcon, HomeIcon } from "@/components/icons";
 import { useOnline } from "@/hooks/useOnline";
+import { reloadOnChunkError } from "@/lib/chunkError";
 
 // Error di halaman dashboard: tampil di area konten saja, sidebar dan header tetap bisa dipakai.
 export default function DashboardError({
@@ -18,7 +18,12 @@ export default function DashboardError({
 
   useEffect(() => {
     console.error("[Dashboard] Error halaman:", error);
+    reloadOnChunkError(error);
   }, [error]);
+
+  // unstable_retry() me-render ulang dengan file JS yang sama, jadi tidak menolong saat file itu
+  // sudah diganti deploy baru. Saat online, muat ulang penuh; saat offline, coba render ulang saja.
+  const retry = () => (online ? window.location.reload() : unstable_retry());
 
   return (
     <section className="mx-auto mt-8 max-w-lg rounded-xl border border-line bg-surface p-6 text-center sm:p-8">
@@ -35,13 +40,14 @@ export default function DashboardError({
           : "Periksa Wi-Fi atau data seluler Anda, lalu tekan Coba lagi."}
       </p>
       <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row [&>*]:min-h-11">
-        <button type="button" onClick={() => unstable_retry()} className={primaryButton}>
+        <button type="button" onClick={retry} className={primaryButton}>
           Coba lagi
         </button>
-        <Link href="/dashboard" className={outlineButton}>
+        {/* <a> biasa: navigasi penuh, karena router klien bisa ikut memakai file JS lama */}
+        <a href="/dashboard" className={outlineButton}>
           <HomeIcon className="h-4 w-4" />
           Ke Ringkasan
-        </Link>
+        </a>
       </div>
       {error.digest && (
         <p className="mt-6 text-xs text-muted">

@@ -24,7 +24,7 @@ import { useSchedules } from "@/hooks/useSchedules";
 import { authorOf, canModify } from "@/lib/authors";
 import {
   API_BASE_URL,
-  MEDIA_LABEL,
+  mediaLabel,
   channelName,
   describeRelative,
   formatDateTime,
@@ -974,7 +974,7 @@ export default function SchedulePage() {
                     <p className="mt-1 text-xs text-muted">
                       {formatDateTime(item.scheduledAt)} ·{" "}
                       {channelName(item.channelJid)} ·{" "}
-                      {MEDIA_LABEL[item.mediaType] ?? item.mediaType}
+                      {mediaLabel(item.mediaType)}
                     </p>
 
                     {item.errorMessage && (

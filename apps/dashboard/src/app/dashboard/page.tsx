@@ -18,7 +18,7 @@ import { authorOf, type Author } from "@/lib/authors";
 import { BACK, FRONT } from "@/components/logo";
 import { lastPosted, postSummary } from "@/lib/postContent";
 import {
-  MEDIA_LABEL,
+  mediaLabel,
   type ScheduleItem,
   channelName,
   describeRelative,
@@ -291,7 +291,7 @@ export default function OverviewDashboardPage() {
                   </p>
                   <p className="mt-2 text-xs text-muted">
                     {channelName(nextUp.channelJid)} ·{" "}
-                    {MEDIA_LABEL[nextUp.mediaType]}
+                    {mediaLabel(nextUp.mediaType)}
                   </p>
                 </div>
               </div>
@@ -323,7 +323,7 @@ export default function OverviewDashboardPage() {
                           <p className="truncate text-xs text-muted">
                             {authorOf(item, user?.uid).name} ·{" "}
                             {channelName(item.channelJid)} ·{" "}
-                            {MEDIA_LABEL[item.mediaType]}
+                            {mediaLabel(item.mediaType)}
                           </p>
                         </div>
                         <p className="hidden shrink-0 text-xs text-muted sm:block">
@@ -430,7 +430,7 @@ export default function OverviewDashboardPage() {
                   <p className="mt-0.5 text-xs text-muted">
                     {formatDateTime(item.scheduledAt)} ·{" "}
                     {channelName(item.channelJid)} ·{" "}
-                    {MEDIA_LABEL[item.mediaType]}
+                    {mediaLabel(item.mediaType)}
                   </p>
                 </div>
                 <div className="shrink-0">

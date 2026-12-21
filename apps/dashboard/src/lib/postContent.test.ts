@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { pollDraftError, postSummary, lastPosted } from "./postContent";
+import { mediaLabel, type MediaType } from "./schedules";
 
 describe("pollDraftError", () => {
   const ok = { question: "Hadir kajian Ahad?", options: ["Ya", "Tidak"], multiple: false };
@@ -21,6 +22,18 @@ describe("postSummary", () => {
     expect(postSummary({ mediaType: "audio", text: "" })).toBe("Pesan suara tanpa teks pengantar"));
   test("media tanpa caption", () => expect(postSummary({ mediaType: "image", text: "" })).toBe("Foto tanpa keterangan"));
   test("teks apa adanya", () => expect(postSummary({ mediaType: "none", text: "Halo" })).toBe("Halo"));
+  test("jadwal Lagu lama tanpa pengantar memakai link-nya", () =>
+    expect(postSummary({ mediaType: "link" as MediaType, text: "", mediaUrl: "https://open.spotify.com/track/x" })).toBe(
+      "https://open.spotify.com/track/x",
+    ));
+});
+
+describe("mediaLabel", () => {
+  test("jenis dikenal, link lama, dan jenis tak dikenal", () => {
+    expect(mediaLabel("audio")).toBe("Pesan suara");
+    expect(mediaLabel("link")).toBe("Link");
+    expect(mediaLabel("lain")).toBe("lain");
+  });
 });
 
 describe("lastPosted", () => {

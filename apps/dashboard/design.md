@@ -813,3 +813,87 @@ Ringkasan ──GET /api/stats/:jid?days=30──▶ API ──▶ grafik + daft
 - Grafik baru berisi setelah cron berjalan beberapa hari. Pesan yang terkirim sebelum P23 tidak punya nama jadwal (tampil sebagai "Dikirim dari aplikasi" atau ringkasan kosong).
 - Beban: satu query ke WhatsApp per saluran per hari. Tidak menyentuh sendGuard.
 - Belum termasuk: statistik per jam, ekspor CSV, dan reaction per emoji di grafik (data reaction disimpan, tampilan menyusul bila dibutuhkan).
+
+## 14. Usulan P24: Halaman Statistik (Recharts), isi postingan tanpa catatan, error saat deploy (2026-12-22)
+
+Status: A sampai D disetujui pemilik repo dan diterapkan di working copy (2026-12-22). Belum dicoba di staging.
+
+Catatan penerapan:
+- A: grafik pengikut memakai garis lurus antar hari (bukan lengkung), karena datanya satu angka per hari. Grafik dicek dengan data contoh di Chrome headless untuk tema terang dan gelap. Ukuran worker setelah Recharts masuk: 1,23 MiB gzip. Daftar postingan memakai daftar bertombol "Tampilkan 10 lagi" (bukan tabel), supaya tetap rapi di layar HP.
+- B: dekode `<plaintext>` dipasang langsung dengan pengaman, tanpa menunggu uji coba terpisah. Kalau WhatsApp tidak menyertakannya, hasilnya `null`, dan dashboard memakai label cadangan (jenis + waktu kirim). Hasil dekode hanya tersimpan di snapshot yang diambil setelah deploy.
+- C: juga memperbaiki tombol "Coba lagi" yang tidak berfungsi. `unstable_retry()` merender ulang dengan file JS yang sama, jadi saat online tombol itu sekarang memuat ulang penuh. Muat ulang otomatis dibatasi sekali per menit. Tombol "Ke Ringkasan" kini memakai navigasi penuh.
+- D: `mediaLabel()` dipakai di semua tempat yang menampilkan jenis jadwal.
+
+### Hasil cek P23 di staging (2026-12-22)
+
+- Snapshot manual berhasil: 3 pengikut, 5 postingan teratas dengan 5 sampai 8 view, data terakhir 22 Des 04.00.
+- Kelima postingan teratas bertuliskan "Tanpa catatan jadwal". Semuanya terkirim sebelum P23 aktif, dan catatan `channel_posts_dev` hanya ditulis untuk jadwal yang terkirim setelah deploy. Akibatnya daftar berisi lima baris yang sama dan tidak bisa dibedakan.
+- "View baru" masih "-". Ini normal, karena angkanya butuh snapshot hari sebelumnya. Grafik muncul setelah cron 23 Des 03.00.
+- Halaman "gagal dimuat" muncul saat deploy sedang berjalan dan hilang setelah deploy selesai. Polanya sama dengan error 500 sebelumnya: tab yang masih terbuka memakai HTML lama yang meminta potongan JS yang sudah diganti.
+- Jadwal jenis "Lagu" yang dibuat sebelum jenis itu dihapus tampil sebagai "(tanpa isi)", dengan label jenis kosong di Aktivitas terbaru.
+
+### A. Halaman Statistik `/dashboard/statistik`
+
+Menu sidebar baru "Statistik", tepat di bawah "Jadwal Postingan".
+
+```
+Statistik saluran                    [Saluran v] [7] [30] [90 hari]  [Ambil data sekarang]
+Data terakhir 22 Des, 04.00
+
+[Pengikut 3, +1]  [View baru 120]  [Reaksi 14]  [Rata-rata view per postingan 6]
+
++ Pengikut per hari (area) -------+  + View baru per hari (batang) -----+
++---------------------------------+  +----------------------------------+
++ Rata-rata view per jenis -------+  + Reaksi per emoji ----------------+
+| Teks / Foto / Video / Suara /   |  | (batang horizontal)              |
+| Polling (batang horizontal)     |  |                                  |
++---------------------------------+  +----------------------------------+
+
+Semua postingan                              Urutkan: [View v] [Reaksi] [Terbaru]
+Tanggal | Isi | Jenis | Pembuat | View | Reaksi
+```
+
+- Library: **Recharts 3.11**.
+  - Mendukung React 19 (peer `^19`).
+  - Berbasis SVG, jadi warna bisa memakai `var(--chart-series)` dan otomatis ikut tema terang/gelap.
+  - Prop `accessibilityLayer` memberi navigasi keyboard bawaan.
+  - Hanya dimuat di halaman Statistik, karena Next memecah bundle per route.
+- Library yang dipertimbangkan:
+  - Chart.js berbasis canvas: warnanya harus dibaca ulang lewat JS setiap tema berganti, dan isinya tidak terbaca pembaca layar.
+  - Nivo lebih berat.
+  - Tremor dibangun di atas Recharts, tetapi membawa gaya sendiri yang bertabrakan dengan token yang ada.
+- Semua grafik hanya punya satu seri, jadi cukup satu warna (`--chart-series`, sudah lolos validator di §13). Kategori seperti emoji dan jenis postingan dibedakan lewat label sumbu, bukan warna. Tidak ada grafik dua sumbu. Setiap grafik punya tooltip dan tampilan tabel.
+- Ringkasan: kartu statistik dibuat ringkas, berisi angka pengikut dan view baru, 3 postingan teratas, dan tautan "Lihat statistik lengkap". Grafik SVG buatan sendiri (`DailyChart.tsx`) dihapus supaya hanya ada satu sistem grafik.
+- API: `GET /api/stats/:jid` ditambah field `posts` (semua postingan dalam rentang, dari snapshot terakhir) dan `reactionTotals`. `topPosts` tetap ada agar dashboard lama tidak rusak selama deploy.
+- Dependency baru `recharts` dipasang lewat `bun install` di root.
+
+### B. Isi postingan yang tidak punya catatan jadwal
+
+- Dugaan: setiap `<message>` di respons query `messages` membawa node `<plaintext>` berisi proto pesan. Baileys sendiri mendekode node yang sama untuk pesan newsletter yang masuk (`proto.Message.decode`). **Belum terbukti.** Langkah pertama adalah uji coba `count=5` di staging untuk memastikan node itu ada.
+- Jika node itu ada, gateway mendekodenya lalu mengembalikan `text` dan `kind` (teks/foto/video/suara/polling) per pesan. API memakainya untuk postingan yang tidak punya catatan. Hasilnya postingan lama dan postingan yang dikirim langsung dari aplikasi WhatsApp tetap menampilkan isinya.
+- Jika tidak ada, label cadangan dibuat dari atribut `type` dan waktu kirim, misalnya "Postingan media, 22 Des 02.51". Tujuannya supaya baris-baris di daftar tetap bisa dibedakan.
+
+### C. Error "gagal dimuat" saat deploy
+
+Di `app/dashboard/error.tsx` dan `app/global-error.tsx`, error karena potongan JS hilang memicu muat ulang halaman satu kali:
+
+```ts
+const CHUNK_ERROR = /ChunkLoadError|Loading chunk|Failed to load chunk|dynamically imported module/i;
+useEffect(() => {
+  if (!CHUNK_ERROR.test(`${error.name} ${error.message}`)) return;
+  if (sessionStorage.getItem("wawa-chunk-reload")) return; // cegah reload berulang
+  sessionStorage.setItem("wawa-chunk-reload", "1");
+  window.location.reload();
+}, [error]);
+```
+
+Penanda di `sessionStorage` dihapus setelah halaman berhasil dimuat. Error jenis lain tetap menampilkan halaman error seperti sekarang.
+
+### D. Jadwal "Lagu" lama
+
+`postSummary` menampilkan `mediaUrl` untuk `mediaType` "link", dan label jenisnya menjadi "Link". Tidak ada migrasi data. Jadwal `posted` terhapus sendiri setelah 24 jam, tetapi jadwal lain tetap tersimpan.
+
+### Dampak
+
+- A menyentuh API dan dashboard, menambah satu dependency, menambah satu menu, dan mengecilkan kartu di Ringkasan. B menyentuh gateway dan API setelah uji coba. C dan D hanya dashboard.
+- Tidak menyentuh sendGuard. Beban ke WhatsApp tidak bertambah, karena B memakai respons query yang sama.

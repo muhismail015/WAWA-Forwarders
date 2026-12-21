@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
+import { reloadOnChunkError } from "@/lib/chunkError";
+
 // Cadangan terakhir bila layout utama sendiri gagal. File ini menggantikan seluruh dokumen,
 // jadi CSS, font, dan tema aplikasi tidak ikut termuat: gayanya ditulis sendiri di sini
 // dan mode gelap mengikuti pengaturan sistem operasi.
@@ -39,6 +42,13 @@ export default function GlobalError({
   error: Error & { digest?: string };
   unstable_retry: () => void;
 }) {
+  useEffect(() => {
+    reloadOnChunkError(error);
+  }, [error]);
+
+  // Render ulang tidak menolong bila file JS lama sudah diganti deploy; muat ulang penuh saat online
+  const retry = () => (navigator.onLine ? window.location.reload() : unstable_retry());
+
   return (
     <html lang="id">
       <head>
@@ -52,7 +62,7 @@ export default function GlobalError({
           <h1>Aplikasi gagal dimuat</h1>
           <p>Terjadi kesalahan sebelum halaman sempat tampil. Coba lagi, atau muat ulang halaman.</p>
           <div className="actions">
-            <button type="button" className="btn primary" onClick={() => unstable_retry()}>
+            <button type="button" className="btn primary" onClick={retry}>
               Coba lagi
             </button>
             {/* <a> biasa: memuat ulang penuh, karena router aplikasi ikut bermasalah */}

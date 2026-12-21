@@ -57,6 +57,10 @@ export const MEDIA_LABEL: Record<MediaType, string> = {
   audio: "Pesan suara",
 };
 
+// Label jenis yang aman untuk data lama: "link" (jenis Lagu yang sudah dihapus) tetap punya nama
+export const mediaLabel = (type: string): string =>
+  MEDIA_LABEL[type as MediaType] ?? (type === "link" ? "Link" : type);
+
 export const channelName = (jid: string) =>
   CHANNELS.find((c) => c.channel_jid === jid)?.name || jid;
 

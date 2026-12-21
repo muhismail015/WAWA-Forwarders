@@ -3,6 +3,7 @@
 import { useAuth } from "@/context/AuthContext";
 import {
   CalendarIcon,
+  ChartIcon,
   ChevronDownIcon,
   ChevronsLeftIcon,
   ChevronsRightIcon,
@@ -67,6 +68,7 @@ const NAVIGATION: { group: string; items: NavItem[] }[] = [
     items: [
       { name: "Ringkasan", href: "/dashboard", icon: HomeIcon },
       { name: "Jadwal Postingan", href: "/dashboard/schedule", icon: CalendarIcon },
+      { name: "Statistik", href: "/dashboard/statistik", icon: ChartIcon },
     ],
   },
   {

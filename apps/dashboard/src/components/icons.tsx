@@ -33,6 +33,16 @@ export const CalendarIcon = (p: SVGProps<SVGSVGElement>) => (
   </Icon>
 );
 
+// Sumbu dengan tiga batang naik: menu Statistik
+export const ChartIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M4 4v16h16" />
+    <path d="M8 16v-4" />
+    <path d="M12 16V8" />
+    <path d="M16 16v-6" />
+  </Icon>
+);
+
 export const UserIcon = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
     <circle cx="12" cy="8" r="4" />
