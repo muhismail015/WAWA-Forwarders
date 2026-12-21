@@ -897,3 +897,50 @@ Penanda di `sessionStorage` dihapus setelah halaman berhasil dimuat. Error jenis
 
 - A menyentuh API dan dashboard, menambah satu dependency, menambah satu menu, dan mengecilkan kartu di Ringkasan. B menyentuh gateway dan API setelah uji coba. C dan D hanya dashboard.
 - Tidak menyentuh sendGuard. Beban ke WhatsApp tidak bertambah, karena B memakai respons query yang sama.
+
+## 15. P25: Daftar jadwal sebagai agenda, tata ulang Ringkasan, teks status sidebar (2026-12-22)
+
+Status: diminta langsung oleh pemilik repo dan diterapkan di working copy. Komponen agenda dicek dengan data contoh di Chrome headless (tema terang dan gelap, lebar HP dan desktop), memakai CSS hasil build. Belum diklik di staging dalam keadaan login.
+
+### Masalah (dari screenshot staging)
+
+- Panel Daftar jadwal sesak:
+  - deskripsi dua baris;
+  - dua baris filter, dan filter status perlu digeser ke samping (tab "Gagal" terpotong, scrollbar terlihat);
+  - nama pembuat terpotong oleh badge status;
+  - avatar 32px berulang di setiap baris;
+  - tombol "Hapus" melayang sendiri di bawah.
+- Ringkasan: pemilik repo ingin status jadwal berupa kotak di paling atas, urutan Statistik lalu Antrean kirim, dan Aktivitas terbaru memanjang dengan tinggi maksimal.
+- Teks "Server terhubung" kurang bermakna bagi staf.
+
+### Perubahan
+
+Daftar jadwal (`components/schedule/ScheduleAgenda.tsx`):
+
+```
+Daftar jadwal                 [ ] Punya saya
+[ Semua 21 | Menunggu 0 | Gagal 0 | Terkirim 21 ]
+Hari ini                              3 jadwal   <- tetap terlihat saat scroll
+04.58     o  Testing ini testing
+Terkirim  |  Teks · Testing (Dev Only)
+          |  (M) Muhammad Ismail (Anda)
+          |  Hapus
+Kemarin                               1 jadwal
+```
+
+- Dikelompokkan per hari (`groupByDay`, `formatDayHeading`: Hari ini, Kemarin, Besok, atau "Senin, 21 Des"). Daftar dari API sudah urut waktu menurun.
+- Kolom kiri berisi jam dan kata status. Garis waktu vertikal punya titik berwarna status. Status juga ditulis, jadi tidak hanya lewat warna. Ini satu-satunya elemen yang menonjol di panel.
+- Filter status menjadi empat tombol rata selebar panel, dengan jumlah di bawah labelnya, tanpa scroll samping. "Semua staf/Punya saya" menjadi kotak centang "Punya saya".
+- Nama pembuat (avatar 16px) hanya tampil di mode semua staf. Keterangan hak ubah dipindah ke catatan kecil di bawah daftar.
+- Tombol aksi rata kiri dengan teks. "Hapus" berwarna redup dan menjadi merah saat diarahkan, karena jarang dipakai. "Kirim ulang" tetap menonjol.
+
+Ringkasan:
+- Tiga kotak status (Menunggu, Terkirim, Gagal) di paling atas.
+  - Setiap kotak bisa diklik dan membuka halaman Jadwal dengan filter yang sama.
+  - Setiap kotak punya keterangan singkat, misalnya jadwal berikutnya atau riwayat 24 jam.
+  - Banner "jadwal gagal" digabung ke kotak Gagal, yang berwarna merah bila ada jadwal gagal.
+- Urutan halaman: kotak status, Statistik, Antrean kirim (lebar penuh), Aktivitas terbaru (lebar penuh, tinggi maksimal 24rem, isinya di-scroll).
+
+Sidebar:
+- Status ditulis "Penjadwal aktif", "Penjadwal tidak terjangkau", atau "Memeriksa penjadwal...". Server API inilah yang menjalankan cron kirim, jadi itu yang dibutuhkan staf.
+- Baris kedua menjadi "Versi 1.1.0, mode uji". Nama koleksi pindah ke tooltip.

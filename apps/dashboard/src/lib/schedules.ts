@@ -91,6 +91,27 @@ export const formatDayLabel = (ts: number, now: number) => {
   });
 };
 
+// Judul kelompok hari di daftar jadwal: "Hari ini", "Kemarin", "Besok", atau "Senin, 21 Des"
+export const formatDayHeading = (ts: number, now: number) => {
+  const diffDays = Math.round((startOfDay(ts) - startOfDay(now)) / 86400000);
+  if (diffDays === 0) return "Hari ini";
+  if (diffDays === -1) return "Kemarin";
+  if (diffDays === 1) return "Besok";
+  return new Date(ts).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "short" });
+};
+
+// Kelompokkan jadwal yang sudah berurutan menjadi per hari (waktu lokal), urutan dipertahankan
+export function groupByDay<T extends { scheduledAt: number }>(items: T[]): { day: number; items: T[] }[] {
+  const groups: { day: number; items: T[] }[] = [];
+  for (const item of items) {
+    const day = startOfDay(item.scheduledAt);
+    const last = groups[groups.length - 1];
+    if (last && last.day === day) last.items.push(item);
+    else groups.push({ day, items: [item] });
+  }
+  return groups;
+}
+
 export const formatTime = (ts: number) =>
   new Date(ts).toLocaleTimeString("id-ID", {
     hour: "2-digit",

@@ -11,34 +11,28 @@ import {
   PageHeader,
   Skeleton,
   Spinner,
-  StatusBadge,
   Toast,
   inputClass,
   labelClass,
   primaryButton,
-  rowButton,
   useNotice,
-  UserAvatar,
 } from "@/components/ui";
 import { useSchedules } from "@/hooks/useSchedules";
-import { authorOf, canModify } from "@/lib/authors";
 import {
   API_BASE_URL,
-  mediaLabel,
-  channelName,
   describeRelative,
-  formatDateTime,
   type MediaType,
   type PollData,
   type ScheduleItem,
 } from "@/lib/schedules";
-import { pollDraftError, postSummary } from "@/lib/postContent";
+import { pollDraftError } from "@/lib/postContent";
 import {
   apiErrorMessage,
   describeFetchError,
   errorFromResponse,
 } from "@/lib/httpError";
 import { PostTypePicker } from "@/components/schedule/PostTypePicker";
+import { ScheduleAgenda } from "@/components/schedule/ScheduleAgenda";
 import { PollFields, emptyPoll } from "@/components/schedule/PollFields";
 
 type FileMediaType = "image" | "video" | "audio";
@@ -830,101 +824,70 @@ export default function SchedulePage() {
         </Card>
       </div>
 
-      {/* DAFTAR JADWAL */}
+      {/* DAFTAR JADWAL: agenda per hari (design.md §15 / P25) */}
       <Card
-        title="Daftar jadwal"
-        // Desktop: kartu menempel dan setinggi layar maksimal; isinya scroll di dalam
+        // Desktop: kartu menempel dan setinggi layar maksimal; hanya daftarnya yang di-scroll
         className="lg:sticky lg:top-20 lg:col-span-4 lg:flex lg:max-h-[calc(100dvh-6rem)] lg:flex-col lg:overflow-hidden 2xl:col-span-3"
-        bodyClassName="lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
-        description={
-          ownerFilter === "everyone"
-            ? "Jadwal seluruh staf. Hanya pembuat dan Super Admin yang bisa mengubahnya."
-            : "Jadwal yang Anda buat."
-        }
-        action={
-          <div className="flex max-w-full flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="Pembuat jadwal"
-            className="flex gap-1 rounded-lg bg-surface-muted p-1"
-          >
-            {(
-              [
-                { key: "everyone", label: "Semua staf" },
-                { key: "mine", label: "Punya saya" },
-              ] as const
-            ).map((o) => (
-              <button
-                key={o.key}
-                type="button"
-                aria-pressed={ownerFilter === o.key}
-                onClick={() => {
-                  setOwnerFilter(o.key);
+        bodyClassName="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col"
+      >
+        <div className="shrink-0 space-y-3 border-b border-line px-4 pt-4 pb-3 sm:px-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-fg">Daftar jadwal</h2>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-fg-soft hover:text-fg lg:min-h-8">
+              <input
+                type="checkbox"
+                checked={ownerFilter === "mine"}
+                onChange={(e) => {
+                  setOwnerFilter(e.target.checked ? "mine" : "everyone");
                   setShownCount(LIST_PAGE_SIZE);
                 }}
-                className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm transition focus-visible:outline-2 focus-visible:outline-accent ${
-                  ownerFilter === o.key
-                    ? "bg-surface font-medium text-fg shadow-sm"
-                    : "text-fg-soft hover:text-fg"
-                }`}
-              >
-                {o.label}
-              </button>
-            ))}
+                className="h-4 w-4 cursor-pointer accent-(--accent) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              />
+              Punya saya
+            </label>
           </div>
-          <div
-            role="tablist"
-            aria-label="Filter status"
-            className="flex max-w-full gap-1 overflow-x-auto"
-          >
+          {/* Empat filter status selebar panel, jumlahnya ikut tertulis: tidak perlu scroll samping */}
+          <div role="group" aria-label="Filter status" className="grid grid-cols-4 gap-1 rounded-lg bg-surface-muted p-1">
             {FILTERS.map((f) => (
               <button
                 key={f.key}
                 type="button"
-                role="tab"
-                aria-selected={filter === f.key}
+                aria-pressed={filter === f.key}
                 onClick={() => {
                   setFilter(f.key);
                   setShownCount(LIST_PAGE_SIZE);
                 }}
-                className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm transition focus-visible:outline-2 focus-visible:outline-accent ${
-                  filter === f.key
-                    ? "bg-fg font-medium text-page"
-                    : "text-fg-soft hover:bg-surface-muted"
+                className={`flex min-h-11 flex-col items-center justify-center rounded-md px-1 py-1 transition focus-visible:outline-2 focus-visible:outline-accent ${
+                  filter === f.key ? "bg-surface text-fg shadow-sm" : "text-fg-soft hover:text-fg"
                 }`}
               >
-                {f.label}
-                <span
-                  className={`ml-1.5 text-xs ${filter === f.key ? "opacity-75" : "text-muted"}`}
-                >
-                  {counts[f.key]}
-                </span>
+                <span className="text-[11px] leading-tight">{f.label}</span>
+                <span className="text-sm font-semibold tabular-nums">{counts[f.key]}</span>
               </button>
             ))}
           </div>
-          </div>
-        }
-      >
+        </div>
+
+        <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
         {!loaded ? (
           <LoadingRegion label="Memuat jadwal...">
-            <ul className="divide-y divide-line">
+            <ul>
               {[0, 1, 2, 3].map((i) => (
-                <li
-                  key={i}
-                  className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:gap-6 sm:px-6"
-                >
+                <li key={i} className="flex gap-3 px-4 py-3 sm:px-5">
+                  <div className="w-13 shrink-0 space-y-1.5">
+                    <Skeleton className="h-4 w-11" />
+                    <Skeleton className="h-3 w-12" />
+                  </div>
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <Skeleton className="h-4 w-3/4" />
+                    <Skeleton className="h-4 w-11/12" />
                     <Skeleton className="h-3 w-1/2" />
                   </div>
-                  <Skeleton className="hidden h-5 w-16 shrink-0 sm:block" />
-                  <Skeleton className="h-6 w-24 shrink-0" />
                 </li>
               ))}
             </ul>
           </LoadingRegion>
         ) : visibleSchedules.length === 0 ? (
-          <p className="px-4 py-10 text-center text-sm text-muted sm:px-6">
+          <p className="px-4 py-10 text-center text-sm text-muted sm:px-5">
             {listError
                 ? "Daftar jadwal tidak bisa dimuat."
                 : filter !== "all"
@@ -935,131 +898,40 @@ export default function SchedulePage() {
           </p>
         ) : (
           <>
-          <ul className="divide-y divide-line">
-            {shownSchedules.map((item) => {
-              const isExpanded = expandedErrorId === item.id;
-              const canEdit =
-                item.status === "pending" || item.status === "failed";
-              const busy = rowBusy?.id === item.id ? rowBusy.action : null;
-              const author = authorOf(item, user?.uid);
-              const allowed = canModify(item, { uid: user?.uid, isSuperAdmin });
-              return (
-                <li
-                  key={item.id}
-                  className={`flex gap-3 px-4 py-3.5 sm:px-5 ${
-                    editingId === item.id ? "bg-blue-50 dark:bg-blue-950/40" : ""
-                  }`}
+            <ScheduleAgenda
+              items={shownSchedules}
+              now={now}
+              showAuthor={ownerFilter === "everyone"}
+              uid={user?.uid}
+              isSuperAdmin={isSuperAdmin}
+              editingId={editingId}
+              expandedErrorId={expandedErrorId}
+              rowBusy={rowBusy}
+              onToggleError={(id) => setExpandedErrorId(expandedErrorId === id ? null : id)}
+              onRetry={handleRetry}
+              onEdit={handleEdit}
+              onDelete={handleDelete}
+            />
+            {hiddenCount > 0 && (
+              <div className="border-t border-line p-3">
+                <button
+                  type="button"
+                  onClick={() => setShownCount((n) => n + LIST_PAGE_SIZE)}
+                  className="min-h-11 w-full rounded-lg text-sm font-medium text-accent-fg transition hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent active:bg-line lg:min-h-9"
                 >
-                  <span className="mt-0.5 shrink-0">
-                    <UserAvatar
-                      photoURL={author.photoURL}
-                      name={author.name}
-                      email={author.email}
-                      size={32}
-                    />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="min-w-0 truncate text-xs text-muted" title={author.email ?? undefined}>
-                        <span className="font-semibold text-fg-soft">{author.name}</span>
-                        {author.isMe && " (Anda)"}
-                      </p>
-                      <span className="shrink-0">
-                        <StatusBadge status={item.status} />
-                      </span>
-                    </div>
-                    <p className="mt-0.5 line-clamp-2 text-sm font-medium wrap-break-word text-fg">
-                      {postSummary(item)}
-                    </p>
-                    <p className="mt-1 text-xs text-muted">
-                      {formatDateTime(item.scheduledAt)} ·{" "}
-                      {channelName(item.channelJid)} ·{" "}
-                      {mediaLabel(item.mediaType)}
-                    </p>
-
-                    {item.errorMessage && (
-                      <button
-                        type="button"
-                        aria-expanded={isExpanded}
-                        onClick={() =>
-                          setExpandedErrorId(isExpanded ? null : item.id)
-                        }
-                        className={`mt-2 block w-full text-left text-xs text-rose-700 dark:text-rose-300 hover:underline ${
-                          isExpanded ? "whitespace-normal wrap-break-word" : "truncate"
-                        }`}
-                      >
-                        {item.errorMessage}
-                      </button>
-                    )}
-                    {isExpanded && (
-                      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-md bg-surface-muted p-2 text-xs text-fg-soft">
-                        <dt className="text-muted">Percobaan</dt>
-                        <dd>{item.retryCount ?? 0}x</dd>
-                        <dt className="text-muted">Diproses oleh</dt>
-                        <dd>{item.processedBy || "-"}</dd>
-                        <dt className="text-muted">Update</dt>
-                        <dd>
-                          {item.updatedAt ? formatDateTime(item.updatedAt) : "-"}
-                        </dd>
-                        <dt className="text-muted">ID jadwal</dt>
-                        <dd className="break-all font-mono">{item.id}</dd>
-                      </dl>
-                    )}
-
-                  {allowed && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1 [&>button]:min-h-11 lg:[&>button]:min-h-8">
-                    {item.status === "failed" && (
-                      <button
-                        type="button"
-                        onClick={() => handleRetry(item)}
-                        disabled={busy !== null}
-                        aria-busy={busy === "retry"}
-                        className={`${rowButton} bg-amber-50 font-semibold text-amber-800 ring-1 ring-inset ring-amber-200 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-800 dark:hover:bg-amber-900/40`}
-                      >
-                        {busy === "retry" && <Spinner className="h-3.5 w-3.5" />}
-                        {busy === "retry" ? "Mengirim ulang..." : "Kirim ulang"}
-                      </button>
-                    )}
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => handleEdit(item)}
-                        disabled={busy !== null}
-                        className={`${rowButton} text-fg-soft hover:bg-surface-muted`}
-                      >
-                        Edit
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(item.id)}
-                      disabled={busy !== null}
-                      aria-busy={busy === "delete"}
-                      className={`${rowButton} text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40`}
-                    >
-                      {busy === "delete" && <Spinner className="h-3.5 w-3.5" />}
-                      {busy === "delete" ? "Menghapus..." : "Hapus"}
-                    </button>
-                  </div>
-                  )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          {hiddenCount > 0 && (
-            <div className="border-t border-line p-3">
-              <button
-                type="button"
-                onClick={() => setShownCount((n) => n + LIST_PAGE_SIZE)}
-                className="min-h-11 w-full rounded-lg text-sm font-medium text-accent-fg transition hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent active:bg-line lg:min-h-9"
-              >
-                Tampilkan {Math.min(LIST_PAGE_SIZE, hiddenCount)} lagi
-                <span className="ml-1 font-normal text-muted">(sisa {hiddenCount})</span>
-              </button>
-            </div>
-          )}
+                  Tampilkan {Math.min(LIST_PAGE_SIZE, hiddenCount)} lagi
+                  <span className="ml-1 font-normal text-muted">(sisa {hiddenCount})</span>
+                </button>
+              </div>
+            )}
           </>
+        )}
+        </div>
+
+        {ownerFilter === "everyone" && loaded && visibleSchedules.length > 0 && (
+          <p className="shrink-0 border-t border-line px-4 py-2.5 text-xs text-muted sm:px-5">
+            Hanya pembuat jadwal dan Super Admin yang bisa mengubah atau menghapus.
+          </p>
         )}
       </Card>
       </div>

@@ -202,12 +202,14 @@ export default function DashboardLayout({
     return <DashboardSkeleton />;
   }
 
+  // Server API yang menjalankan penjadwal (cron kirim tiap menit). Bila tidak terjangkau,
+  // jadwal tidak terkirim, jadi itulah yang disampaikan ke pengguna.
   const serverStatus =
     isApiOnline === null
-      ? "Memeriksa server..."
+      ? "Memeriksa penjadwal..."
       : isApiOnline
-        ? "Server terhubung"
-        : "Server tidak terhubung";
+        ? "Penjadwal aktif"
+        : "Penjadwal tidak terjangkau";
   const displayName = user.displayName || user.email?.split("@")[0] || "Pengguna";
   const isTestData =
     apiInfo?.scheduleCollection && apiInfo.scheduleCollection !== "schedules";
@@ -350,12 +352,15 @@ export default function DashboardLayout({
           </div>
           {apiInfo && (
             <p className="sidebar-expanded-only mt-1 pl-4 text-slate-400">
-              API v{apiInfo.version.replace(/^v/, "")}
+              Versi {apiInfo.version.replace(/^v/, "")}
               {isTestData && (
                 <>
-                  {" · "}
-                  <span className="text-amber-400" title="Koleksi Firestore yang dipakai API">
-                    data uji ({apiInfo.scheduleCollection})
+                  {", "}
+                  <span
+                    className="text-amber-400"
+                    title={`Memakai data uji (koleksi ${apiInfo.scheduleCollection}), bukan data production`}
+                  >
+                    mode uji
                   </span>
                 </>
               )}
