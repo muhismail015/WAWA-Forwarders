@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { AuthProvider } from "@/context/AuthContext";
 import { ThemeSync } from "@/components/ThemeMenu";
+import { AppToaster } from "@/components/AppToaster";
 import { BOOT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -31,6 +32,7 @@ export default function RootLayout({
       >
         <ThemeSync />
         <AuthProvider>{children}</AuthProvider>
+        <AppToaster />
       </body>
     </html>
   );

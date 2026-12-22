@@ -2,7 +2,9 @@
 
 import { useAuth } from "@/context/AuthContext";
 import { useEffect, useMemo, useRef, useState } from "react";
-import CHANNELS from "@/utils/constants/channels";
+import { useChannels, usePreview } from "@/context/PreviewContext";
+import { useApi } from "@/lib/api";
+import { ChannelPhonePreview } from "@/components/schedule/ChannelPhonePreview";
 import { CloseIcon } from "@/components/icons";
 import {
   Card,
@@ -11,7 +13,6 @@ import {
   PageHeader,
   Skeleton,
   Spinner,
-  Toast,
   inputClass,
   labelClass,
   primaryButton,
@@ -19,7 +20,6 @@ import {
 } from "@/components/ui";
 import { useSchedules } from "@/hooks/useSchedules";
 import {
-  API_BASE_URL,
   describeRelative,
   type MediaType,
   type PollData,
@@ -97,6 +97,9 @@ const toLocalInputValue = (date: Date) => {
 
 export default function SchedulePage() {
   const { user, isSuperAdmin } = useAuth();
+  const api = useApi();
+  const { demo } = usePreview();
+  const channels = useChannels();
   const {
     schedules,
     loaded,
@@ -109,7 +112,7 @@ export default function SchedulePage() {
     id: string;
     action: "retry" | "delete";
   } | null>(null);
-  const { notice, show: setNotice, dismiss } = useNotice();
+  const { show: setNotice } = useNotice();
   const [loading, setLoading] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -123,7 +126,7 @@ export default function SchedulePage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Form States
-  const [channelJid, setChannelJid] = useState(CHANNELS[0]?.channel_jid ?? "");
+  const [channelJid, setChannelJid] = useState(channels[0]?.channel_jid ?? "");
   const [text, setText] = useState("");
   const [mediaType, setMediaType] = useState<MediaType>("none");
   const [uploadSource, setUploadSource] = useState<"file" | "url">("file");
@@ -254,16 +257,12 @@ export default function SchedulePage() {
   const uploadMedia = async (
     endpoint: "/api/upload" | "/api/upload/url",
     body: FormData | string,
-    token: string,
   ) => {
     setUploadingFile(true);
     try {
-      const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+      const res = await api(endpoint, {
         method: "POST",
-        headers:
-          typeof body === "string"
-            ? { "Content-Type": "application/json", Authorization: `Bearer ${token}` }
-            : { Authorization: `Bearer ${token}` },
+        headers: typeof body === "string" ? { "Content-Type": "application/json" } : undefined,
         body,
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -304,14 +303,13 @@ export default function SchedulePage() {
     setLoading(true);
 
     try {
-      const token = await user.getIdToken();
       let finalMediaUrl = mediaUrl;
       let finalMediaKey = mediaKey;
 
       if (withFile && selectedFile) {
         const formData = new FormData();
         formData.append("file", selectedFile);
-        const uploaded = await uploadMedia("/api/upload", formData, token);
+        const uploaded = await uploadMedia("/api/upload", formData);
         finalMediaUrl = uploaded.url;
         finalMediaKey = uploaded.key;
       } else if (withFile && !hasStoredMedia) {
@@ -319,7 +317,6 @@ export default function SchedulePage() {
         const uploaded = await uploadMedia(
           "/api/upload/url",
           JSON.stringify({ url: mediaUrl.trim() }),
-          token,
         );
         finalMediaUrl = uploaded.url;
         finalMediaKey = uploaded.key;
@@ -344,26 +341,19 @@ export default function SchedulePage() {
         createdBy: user.email,
       };
 
-      const res = await fetch(
-        editingId
-          ? `${API_BASE_URL}/api/schedule/${editingId}`
-          : `${API_BASE_URL}/api/schedule`,
-        {
-          method: editingId ? "PUT" : "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(15000),
-        },
-      );
+      const res = await api(editingId ? `/api/schedule/${editingId}` : "/api/schedule", {
+        method: editingId ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(15000),
+      });
 
       if (!res.ok) throw await errorFromResponse(res);
 
       setNotice({
         type: "success",
-        text: editingId ? "Jadwal diperbarui." : "Jadwal disimpan.",
+        text: editingId ? "Jadwal berhasil diperbarui!" : "Jadwal berhasil disimpan untuk dikirim!",
+        note: demo ? "Ini data contoh, tidak ada yang dikirim ke WhatsApp." : undefined,
       });
       resetForm();
       void refresh();
@@ -383,13 +373,9 @@ export default function SchedulePage() {
 
     setRowBusy({ id: item.id, action: "retry" });
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`${API_BASE_URL}/api/schedule/${item.id}`, {
+      const res = await api(`/api/schedule/${item.id}`, {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         // API otomatis mengembalikan status ke pending
         body: JSON.stringify({ scheduledAt: new Date().getTime() }),
       });
@@ -433,11 +419,7 @@ export default function SchedulePage() {
 
     setRowBusy({ id, action: "delete" });
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`${API_BASE_URL}/api/schedule/${id}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api(`/api/schedule/${id}`, { method: "DELETE" });
 
       if (!res.ok) throw await errorFromResponse(res);
       if (editingId === id) resetForm();
@@ -457,6 +439,9 @@ export default function SchedulePage() {
   // Media yang sudah ada di R2 (saat edit), ditampilkan sebagai preview
   const storedMediaUrl = mediaKey && mediaUrl ? mediaUrl : null;
   const previewUrl = filePreviewUrl || storedMediaUrl;
+  // Pratinjau HP juga menampilkan URL yang baru diketik (mode "Dari URL"), asal berbentuk link http(s)
+  const typedUrl = uploadSource === "url" && /^https?:\/\/\S+$/.test(mediaUrl.trim()) ? mediaUrl.trim() : null;
+  const phoneMediaUrl = isFileMedia(mediaType) ? (previewUrl ?? typedUrl) : null;
   const scheduledTs = scheduledDate ? new Date(scheduledDate).getTime() : null;
   const relativeHint =
     scheduledTs !== null ? describeRelative(scheduledTs, now) : null;
@@ -491,7 +476,8 @@ export default function SchedulePage() {
       {/* FORM INPUT SCHEDULE */}
       <div
         ref={formRef}
-        className="scroll-mt-20 lg:col-span-8 2xl:col-span-9"
+        // Lebar daftar: 5/12 di laptop kecil (1024px) supaya tidak terlalu sempit, lalu 4/12 dan 3/12
+        className="scroll-mt-20 lg:col-span-7 xl:col-span-8 2xl:col-span-9"
       >
         <Card
           title={editingId ? "Edit jadwal" : "Jadwal baru"}
@@ -508,10 +494,14 @@ export default function SchedulePage() {
             )
           }
         >
-          <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Lebar form >= 36rem: isian kiri, pratinjau HP kanan menempel saat scroll.
+              Lebih sempit: pratinjau di bawah isian, sebelum tombol simpan (design.md §16 / P26). */}
+          <form onSubmit={handleSubmit} className="@container">
+          <div className="grid grid-cols-1 gap-5 @xl:grid-cols-[minmax(0,1fr)_15rem] @xl:items-start @xl:gap-x-6">
+          <div className="@container min-w-0 space-y-5">
             <PostTypePicker value={mediaType} onChange={changeMediaType} />
 
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 @md:grid-cols-2">
               <div>
                 <label htmlFor="channel" className={labelClass}>
                   Saluran tujuan
@@ -524,10 +514,10 @@ export default function SchedulePage() {
                   className={inputClass}
                   required
                 >
-                  {CHANNELS.length === 0 && (
+                  {channels.length === 0 && (
                     <option value="">Belum ada saluran (isi NEXT_PUBLIC_CHANNELS)</option>
                   )}
-                  {CHANNELS.map((channel) => (
+                  {channels.map((channel) => (
                     <option key={channel.channel_jid} value={channel.channel_jid}>
                       {channel.name}
                     </option>
@@ -793,6 +783,18 @@ export default function SchedulePage() {
               )}
             </div>
             )}
+          </div>
+
+            <aside aria-label="Pratinjau di saluran" className="@xl:sticky @xl:top-20 @xl:row-span-2">
+              <ChannelPhonePreview
+                channel={channels.find((c) => c.channel_jid === channelJid) ?? null}
+                mediaType={mediaType}
+                text={mediaType === "poll" ? "" : text}
+                mediaUrl={phoneMediaUrl}
+                poll={mediaType === "poll" ? poll : null}
+                scheduledAt={scheduledTs}
+              />
+            </aside>
 
             <div className="flex flex-col-reverse gap-3 border-t border-line pt-5 sm:flex-row sm:justify-end">
               {editingId && (
@@ -820,6 +822,7 @@ export default function SchedulePage() {
                       : "Simpan jadwal"}
               </button>
             </div>
+          </div>
           </form>
         </Card>
       </div>
@@ -827,7 +830,7 @@ export default function SchedulePage() {
       {/* DAFTAR JADWAL: agenda per hari (design.md §15 / P25) */}
       <Card
         // Desktop: kartu menempel dan setinggi layar maksimal; hanya daftarnya yang di-scroll
-        className="lg:sticky lg:top-20 lg:col-span-4 lg:flex lg:max-h-[calc(100dvh-6rem)] lg:flex-col lg:overflow-hidden 2xl:col-span-3"
+        className="lg:sticky lg:top-20 lg:col-span-5 lg:flex lg:max-h-[calc(100dvh-6rem)] lg:flex-col lg:overflow-hidden xl:col-span-4 2xl:col-span-3"
         bodyClassName="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col"
       >
         <div className="shrink-0 space-y-3 border-b border-line px-4 pt-4 pb-3 sm:px-5">
@@ -841,7 +844,7 @@ export default function SchedulePage() {
                   setOwnerFilter(e.target.checked ? "mine" : "everyone");
                   setShownCount(LIST_PAGE_SIZE);
                 }}
-                className="h-4 w-4 cursor-pointer accent-(--accent) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className="h-4 w-4 cursor-pointer accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               />
               Punya saya
             </label>
@@ -936,7 +939,6 @@ export default function SchedulePage() {
       </Card>
       </div>
 
-      <Toast notice={notice} onClose={dismiss} />
     </div>
   );
 }

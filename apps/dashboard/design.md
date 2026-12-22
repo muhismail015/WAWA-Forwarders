@@ -939,8 +939,60 @@ Ringkasan:
   - Setiap kotak bisa diklik dan membuka halaman Jadwal dengan filter yang sama.
   - Setiap kotak punya keterangan singkat, misalnya jadwal berikutnya atau riwayat 24 jam.
   - Banner "jadwal gagal" digabung ke kotak Gagal, yang berwarna merah bila ada jadwal gagal.
-- Urutan halaman: kotak status, Statistik, Antrean kirim (lebar penuh), Aktivitas terbaru (lebar penuh, tinggi maksimal 24rem, isinya di-scroll).
+- Urutan halaman (revisi dari sketsa pemilik): kotak status di atas, lalu dua kolom mulai layar xl (1280px).
+  - Kiri: Statistik, lalu Antrean kirim.
+  - Kanan (24rem): Aktivitas terbaru, setinggi kolom kiri. Isinya di-scroll.
+  - Di bawah xl semuanya bertumpuk satu kolom, dan Aktivitas terbaru dibatasi tinggi 24rem.
+  - Baris aktivitas: badge status pindah ke baris nama pembuat supaya rapi di kolom sempit.
+
+Responsif (dicek lewat render halaman dengan data tiruan di 390, 820, 1024, 1280, dan 1440px, mode terang dan gelap):
+- Jadwal: lebar panel daftar 5/12 di 1024px, 4/12 mulai xl, 3/12 mulai 2xl. Tombol aksi lebih rapat di desktop.
+- Statistik dan kartu Statistik di Ringkasan: kotak angka 2 kolom di HP (sebelumnya 1 kolom, terlalu panjang).
+- Whitelist: email panjang dibungkus di HP, tidak dipotong.
+- Akun tidak berubah: sudah satu kolom dan tidak ada yang terpotong. Login dan 404 tidak dicek ulang di putaran ini.
 
 Sidebar:
 - Status ditulis "Penjadwal aktif", "Penjadwal tidak terjangkau", atau "Memeriksa penjadwal...". Server API inilah yang menjalankan cron kirim, jadi itu yang dibutuhkan staf.
 - Baris kedua menjadi "Versi 1.1.0, mode uji". Nama koleksi pindah ke tooltip.
+
+## 16. P26: Mode preview publik `/preview` dan pratinjau saluran ala layar HP (2026-12-22, diminta langsung)
+
+Permintaan pemilik:
+- Orang tanpa akun bisa melihat dashboard lewat alamat sendiri, dengan data contoh yang sudah disiapkan, termasuk foto profil saluran contoh.
+- Form Jadwal Postingan punya pratinjau tampilan saluran berbentuk layar HP yang ikut berubah saat mengetik. Panel ini ada di mode akun dan mode preview, di samping form di desktop dan di bawah form di HP.
+
+### Pendekatan yang dipertimbangkan
+
+1. **Route `/preview` memakai halaman yang sama, data dari penyimpanan contoh di browser (dipilih).** Satu sambungan data `useApi()` menggantikan `fetch` langsung di tiap halaman. Di `/preview` sambungan itu dijawab oleh `lib/demo/store.ts` tanpa menghubungi API, jadi tidak mungkin ada pesan WA terkirim atau data Firestore terbaca.
+2. Halaman preview terpisah (salinan). Ditolak: dua salinan yang akan berbeda seiring waktu.
+3. Endpoint demo di API. Ditolak: membuka jalur publik ke server yang memegang cron kirim, dan perlu deploy API.
+
+### Rancangan
+
+- `context/PreviewContext.tsx`: `{ demo, basePath }`. `/dashboard` = akun, `/preview` = preview. Semua link internal memakai `basePath`.
+- `lib/api.ts` `useApi()`: mode akun menambah `Authorization: Bearer <token>` lalu `fetch(API_BASE_URL + path)`. Mode preview memanggil `demoFetch(path, init)`.
+- `lib/demo/store.ts`: data contoh dalam memori (jadwal, statistik 90 hari, whitelist). Tambah, edit, hapus, kirim ulang, dan upload benar-benar mengubah data contoh. Jadwal contoh yang waktunya lewat berubah jadi "Terkirim". Semua kembali ke awal saat halaman dimuat ulang. Upload file disimpan sebagai blob URL di browser.
+- Akun contoh "Pengunjung Preview" (avatar inisial, peran Super Admin supaya semua menu terlihat). `DemoAuthProvider` mengganti `AuthProvider` di bawah `/preview`, Firebase tidak dipakai.
+- Saluran contoh "Kajian Pagi" dan "Kabar Komunitas" dengan foto profil SVG di `public/demo/`. Nama saluran asli dari `NEXT_PUBLIC_CHANNELS` tidak dipakai di preview, supaya angka contoh tidak disangka statistik saluran asli.
+- Shell dashboard dipindah ke `components/DashboardShell.tsx`, dipakai `app/dashboard/layout.tsx` dan `app/preview/layout.tsx`. Di preview ada pita "Mode preview" dengan tombol "Masuk dengan akun", status sidebar "Data contoh", dan "Keluar dari preview" di menu profil.
+- Login: tombol kedua "Lihat versi preview" ke `/preview`.
+- SSE realtime dimatikan di preview. Daftar jadwal dimuat ulang tiap 30 detik supaya jadwal contoh yang jatuh tempo terlihat berubah status.
+
+### Pratinjau saluran (layar HP)
+
+- `components/schedule/ChannelPhonePreview.tsx`: kepala saluran (foto, nama), gelembung postingan sesuai jenis: teks, foto, video, pesan suara (teks pengantar sebagai gelembung terpisah lebih dulu, sama dengan gateway), polling. Jam dari waktu kirim. Format WhatsApp `*tebal*`, `_miring_`, `~coret~` ikut dirender (`lib/waFormat.ts`, ada tes).
+- Tanpa logo WhatsApp. Warna latar dan gelembung mengikuti tema terang/gelap dashboard.
+- Penempatan memakai container query pada form: di samping isian bila lebar form minimal 36rem (laptop 1280px ke atas), kolom HP 15rem, menempel saat di-scroll; selain itu di bawah isian, sebelum tombol simpan.
+- Foto saluran asli belum tersedia dari API, jadi mode akun memakai avatar inisial nama saluran.
+
+### Dampak
+
+- Tidak ada perubahan API atau gateway. `/preview` tidak butuh login dan tidak pernah memanggil API.
+- Perilaku mode akun tetap sama; hanya cara memanggil API yang disatukan lewat `useApi()`.
+
+## 17. P27: Toast, popup keluar, email contoh, tombol preview di login (2026-12-22, diminta langsung)
+
+- Notifikasi memakai `react-toastify` 11 (dependency baru di `apps/dashboard`, lockfile root). `useNotice().show()` sekarang memanggil `toast.success`/`toast.error`, jadi semua notifikasi lama ikut pindah, termasuk simpan jadwal dan tambah whitelist. Wadahnya `components/AppToaster.tsx` di `app/layout.tsx` (kanan bawah, 5 detik, animasi Bounce). Warna lewat variabel `--toastify-*` di `globals.css` yang menunjuk token tema, jadi ikut mode gelap. Toastify tidak memeriksa `prefers-reduced-motion`, jadi animasi masuk/keluarnya dipersingkat di `globals.css`. Komponen `Toast` lama dihapus.
+- Keluar selalu lewat popup konfirmasi `components/LogoutDialog.tsx` (menu profil dan halaman Akun, mode akun maupun preview). Memakai `<dialog>` native: fokus terkunci, Escape dan klik latar membatalkan. Muncul dengan animasi `dialog-pop` (naik dan membesar sedikit dengan pantulan halus, latar memudar), mati saat reduced motion.
+- Mode preview: email contoh memakai `@example.com`, bukan domain yayasan. `useAllowedDomain()` memberi `example.com` di preview, dipakai di Whitelist (akhiran input dan validasi) dan Akun.
+- Login: tombol "Preview Dashboard" langsung di bawah "Masuk dengan Google", teks pengantar dihapus.

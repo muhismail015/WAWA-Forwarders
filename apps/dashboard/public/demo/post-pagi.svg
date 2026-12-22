@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Poster contoh kajian pekan ini">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0f766e"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <circle cx="300" cy="210" r="70" fill="#fde68a" opacity=".9"/>
+  <rect y="210" width="400" height="90" fill="#134e4a"/>
+  <text x="32" y="78" font-family="Inter, Arial, sans-serif" font-size="34" font-weight="700" fill="#ffffff">Kajian Pekan Ini</text>
+  <text x="32" y="114" font-family="Inter, Arial, sans-serif" font-size="18" fill="#ecfdf5">Ahad, 05.30 WIB</text>
+  <text x="32" y="262" font-family="Inter, Arial, sans-serif" font-size="14" fill="#a7f3d0">Poster contoh untuk mode preview</text>
+</svg>

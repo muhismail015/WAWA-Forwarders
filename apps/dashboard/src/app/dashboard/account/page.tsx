@@ -1,13 +1,18 @@
 "use client";
 
-import { useAuth, ALLOWED_DOMAIN } from "@/context/AuthContext";
+import { useAuth } from "@/context/AuthContext";
+import { useAllowedDomain } from "@/context/PreviewContext";
+import { LogoutDialog } from "@/components/LogoutDialog";
+import { useState } from "react";
 import { CopyIcon, LogoutIcon } from "@/components/icons";
-import { Card, PageHeader, Toast, useNotice } from "@/components/ui";
+import { Card, PageHeader, useNotice } from "@/components/ui";
 import Image from "next/image";
 
 export default function AccountPage() {
-  const { user, isSuperAdmin, logout } = useAuth();
-  const { notice, show, dismiss } = useNotice();
+  const { user, isSuperAdmin } = useAuth();
+  const allowedDomain = useAllowedDomain();
+  const [logoutOpen, setLogoutOpen] = useState(false);
+  const { show } = useNotice();
 
   if (!user) return null;
 
@@ -30,7 +35,7 @@ export default function AccountPage() {
         : "Staf: bisa membuat dan mengelola jadwal",
     },
     { label: "Email", value: user.email ?? "-" },
-    { label: "Domain", value: `@${ALLOWED_DOMAIN}` },
+    { label: "Domain", value: `@${allowedDomain}` },
   ];
 
   return (
@@ -105,7 +110,7 @@ export default function AccountPage() {
       <Card title="Keluar" description="Akhiri sesi di perangkat ini.">
         <button
           type="button"
-          onClick={logout}
+          onClick={() => setLogoutOpen(true)}
           className="inline-flex items-center gap-2 rounded-lg border border-rose-200 dark:border-rose-800 px-4 py-2 text-sm font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40"
         >
           <LogoutIcon className="h-4 w-4" />
@@ -113,7 +118,7 @@ export default function AccountPage() {
         </button>
       </Card>
 
-      <Toast notice={notice} onClose={dismiss} />
+      <LogoutDialog open={logoutOpen} onClose={() => setLogoutOpen(false)} />
     </div>
   );
 }

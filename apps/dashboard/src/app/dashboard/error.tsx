@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { outlineButton, primaryButton } from "@/components/buttonStyles";
 import { AlertIcon, HomeIcon } from "@/components/icons";
 import { useOnline } from "@/hooks/useOnline";
+import { useHref } from "@/context/PreviewContext";
 import { reloadOnChunkError } from "@/lib/chunkError";
 
 // Error di halaman dashboard: tampil di area konten saja, sidebar dan header tetap bisa dipakai.
@@ -15,6 +16,7 @@ export default function DashboardError({
   unstable_retry: () => void;
 }) {
   const online = useOnline();
+  const href = useHref();
 
   useEffect(() => {
     console.error("[Dashboard] Error halaman:", error);
@@ -44,7 +46,7 @@ export default function DashboardError({
           Coba lagi
         </button>
         {/* <a> biasa: navigasi penuh, karena router klien bisa ikut memakai file JS lama */}
-        <a href="/dashboard" className={outlineButton}>
+        <a href={href()} className={outlineButton}>
           <HomeIcon className="h-4 w-4" />
           Ke Ringkasan
         </a>

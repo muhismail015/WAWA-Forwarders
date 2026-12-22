@@ -130,7 +130,7 @@ export function ScheduleAgenda({
                     )}
 
                     {allowed && (
-                      <div className="-ml-2.5 mt-1.5 flex flex-wrap items-center gap-1 [&>button]:min-h-11 lg:[&>button]:min-h-8">
+                      <div className="-ml-2.5 mt-1.5 flex flex-wrap items-center gap-0.5 [&>button]:min-h-11 lg:[&>button]:min-h-8 lg:[&>button]:px-2">
                         {item.status === "failed" && (
                           <button
                             type="button"

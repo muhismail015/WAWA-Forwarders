@@ -2,7 +2,6 @@
 
 import {
   useAuth,
-  ALLOWED_DOMAIN,
   SUPER_ADMIN_EMAIL,
 } from "@/context/AuthContext";
 import {
@@ -12,16 +11,13 @@ import {
   PageHeader,
   Skeleton,
   Spinner,
-  Toast,
   primaryButton,
   rowButton,
   useNotice,
 } from "@/components/ui";
-import {
-  API_BASE_URL,
-  FETCH_TIMEOUT_MS,
-  describeFetchError,
-} from "@/lib/schedules";
+import { FETCH_TIMEOUT_MS, describeFetchError } from "@/lib/schedules";
+import { useApi } from "@/lib/api";
+import { useAllowedDomain } from "@/context/PreviewContext";
 import { errorFromResponse } from "@/lib/httpError";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -32,15 +28,17 @@ interface WhitelistItem {
   createdAt: number;
 }
 
-// Terima "nama" atau "nama@indahberbagi.org"
-const normalizeEmail = (input: string) => {
+// Terima "nama" atau "nama@domain" (domain yayasan, atau example.com di preview)
+const normalizeEmail = (input: string, domain: string) => {
   const value = input.trim().toLowerCase();
-  return value.includes("@") ? value : `${value}@${ALLOWED_DOMAIN}`;
+  return value.includes("@") ? value : `${value}@${domain}`;
 };
 
 export default function WhitelistPage() {
   const { user, isSuperAdmin } = useAuth();
-  const { notice, show, dismiss } = useNotice();
+  const api = useApi();
+  const allowedDomain = useAllowedDomain();
+  const { show } = useNotice();
   const [whitelist, setWhitelist] = useState<WhitelistItem[]>([]);
   const [newEmail, setNewEmail] = useState("");
   const [inputError, setInputError] = useState<string | null>(null);
@@ -53,11 +51,7 @@ export default function WhitelistPage() {
   const fetchWhitelist = useCallback(async () => {
     if (!user) return;
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`${API_BASE_URL}/api/whitelist`, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      });
+      const res = await api("/api/whitelist", { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
       if (!res.ok) throw await errorFromResponse(res);
       setWhitelist((await res.json()) as WhitelistItem[]);
       setFetchError(null);
@@ -67,7 +61,7 @@ export default function WhitelistPage() {
     } finally {
       setFetching(false);
     }
-  }, [user]);
+  }, [user, api]);
 
   useEffect(() => {
     if (!user) return;
@@ -87,9 +81,9 @@ export default function WhitelistPage() {
     e.preventDefault();
     if (!newEmail.trim() || !user) return;
 
-    const email = normalizeEmail(newEmail);
-    if (!email.endsWith(`@${ALLOWED_DOMAIN}`)) {
-      setInputError(`Email harus memakai domain @${ALLOWED_DOMAIN}.`);
+    const email = normalizeEmail(newEmail, allowedDomain);
+    if (!email.endsWith(`@${allowedDomain}`)) {
+      setInputError(`Email harus memakai domain @${allowedDomain}.`);
       return;
     }
     if (whitelist.some((item) => item.email === email)) {
@@ -99,13 +93,9 @@ export default function WhitelistPage() {
 
     setSaving(true);
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`${API_BASE_URL}/api/whitelist`, {
+      const res = await api("/api/whitelist", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email,
           addedBy: user.email, // Mencatat email Super Admin yang menambahkan
@@ -139,11 +129,7 @@ export default function WhitelistPage() {
 
     setDeletingId(item.id);
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`${API_BASE_URL}/api/whitelist/${item.id}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api(`/api/whitelist/${item.id}`, { method: "DELETE" });
       if (!res.ok) throw await errorFromResponse(res);
       show({ type: "success", text: `${item.email} dihapus dari whitelist.` });
       void fetchWhitelist();
@@ -212,7 +198,7 @@ export default function WhitelistPage() {
               />
               {!newEmail.includes("@") && (
                 <span className="pr-3 text-sm text-muted">
-                  @{ALLOWED_DOMAIN}
+                  @{allowedDomain}
                 </span>
               )}
             </div>
@@ -292,7 +278,7 @@ export default function WhitelistPage() {
                   className="flex items-center justify-between gap-4 px-4 py-3 sm:px-6"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-fg">
+                    <p className="break-all text-sm font-medium text-fg sm:truncate sm:break-normal">
                       {item.email}
                     </p>
                     <p className="mt-0.5 truncate text-xs text-muted">
@@ -327,7 +313,6 @@ export default function WhitelistPage() {
         )}
       </Card>
 
-      <Toast notice={notice} onClose={dismiss} />
     </div>
   );
 }

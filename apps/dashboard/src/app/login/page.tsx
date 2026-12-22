@@ -8,6 +8,8 @@ import {
 import { HeroBubbles } from "@/components/HeroBubbles";
 import { LogoLockup } from "@/components/logo";
 import { Credits, PageLoader, Spinner } from "@/components/ui";
+import { outlineButton } from "@/components/buttonStyles";
+import Link from "next/link";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
@@ -174,6 +176,11 @@ export default function LoginPage() {
             {signingIn ? <Spinner className="h-5 w-5 text-muted" /> : <GoogleIcon />}
             {signingIn ? "Memproses login..." : "Masuk dengan Google"}
           </button>
+
+          {/* Mode preview publik (design.md §16 / P26): data contoh, tanpa login */}
+          <Link href="/preview" className={`${outlineButton} mt-3 min-h-11 w-full`}>
+            Preview Dashboard
+          </Link>
 
           <p className="mt-6 text-xs leading-relaxed text-muted">
             Belum punya akses? Minta admin menambahkan email Anda ke

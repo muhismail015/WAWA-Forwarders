@@ -8,6 +8,8 @@ import {
   type ScheduleItem,
 } from "@/lib/schedules";
 import { errorFromResponse } from "@/lib/httpError";
+import { useApi } from "@/lib/api";
+import { usePreview } from "@/context/PreviewContext";
 import { EventSourcePolyfill } from "event-source-polyfill";
 import { useCallback, useEffect, useState } from "react";
 
@@ -19,15 +21,14 @@ export function useSchedules() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
+  const api = useApi();
+  const { demo } = usePreview();
+
   const refresh = useCallback(async () => {
     if (!user) return;
     setRefreshing(true);
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`${API_BASE_URL}/api/schedule`, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      });
+      const res = await api("/api/schedule", { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
       if (!res.ok) throw await errorFromResponse(res);
       setSchedules((await res.json()) as ScheduleItem[]);
       setError(null);
@@ -38,7 +39,7 @@ export function useSchedules() {
       setLoaded(true);
       setRefreshing(false);
     }
-  }, [user]);
+  }, [user, api]);
 
   // Executed on Initial Load
   useEffect(() => {
@@ -49,9 +50,16 @@ export function useSchedules() {
     return () => window.clearTimeout(timeout);
   }, [user, refresh]);
 
+  // Preview tidak punya SSE: muat ulang berkala supaya jadwal contoh yang jatuh tempo berganti status
+  useEffect(() => {
+    if (!demo) return;
+    const interval = window.setInterval(() => void refresh(), 30000);
+    return () => window.clearInterval(interval);
+  }, [demo, refresh]);
+
   // KONEKSI SSE (REALTIME UPDATE)
   useEffect(() => {
-    if (!user) return;
+    if (!user || demo) return;
     let eventSource: EventSourcePolyfill | null = null;
     let cancelled = false;
 
@@ -102,7 +110,7 @@ export function useSchedules() {
       cancelled = true;
       eventSource?.close();
     };
-  }, [user, refresh]);
+  }, [user, demo, refresh]);
 
   return { schedules, loaded, error, refreshing, refresh };
 }

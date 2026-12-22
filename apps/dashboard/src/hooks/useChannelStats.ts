@@ -1,7 +1,8 @@
 "use client";
 
 import { useAuth } from "@/context/AuthContext";
-import { API_BASE_URL, FETCH_TIMEOUT_MS } from "@/lib/schedules";
+import { FETCH_TIMEOUT_MS } from "@/lib/schedules";
+import { useApi } from "@/lib/api";
 import { describeFetchError, errorFromResponse } from "@/lib/httpError";
 import type { ChannelStats } from "@/lib/channelStats";
 import { useCallback, useEffect, useState } from "react";
@@ -14,19 +15,20 @@ export function useChannelStats(jid: string, days: number) {
   const [loading, setLoading] = useState(true);
   const [snapshotting, setSnapshotting] = useState(false);
 
+  const api = useApi();
+
   const call = useCallback(
     async (method: "GET" | "POST") => {
       if (!user || !jid) return null;
-      const token = await user.getIdToken();
       const path = method === "POST" ? `/snapshot` : "";
-      const res = await fetch(
-        `${API_BASE_URL}/api/stats/${encodeURIComponent(jid)}${path}?days=${days}`,
-        { method, headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
-      );
+      const res = await api(`/api/stats/${encodeURIComponent(jid)}${path}?days=${days}`, {
+        method,
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
       if (!res.ok) throw await errorFromResponse(res);
       return (await res.json()) as ChannelStats;
     },
-    [user, jid, days],
+    [user, jid, days, api],
   );
 
   const reload = useCallback(async () => {

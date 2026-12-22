@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Foto profil contoh saluran Kajian Pagi">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#134e4a"/>
+      <stop offset="0.62" stop-color="#0f766e"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect width="96" height="96" fill="url(#sky)"/>
+  <circle cx="48" cy="66" r="20" fill="#fde68a"/>
+  <rect y="64" width="96" height="32" fill="#134e4a"/>
+  <path d="M22 78c9-4 17-4 26 0 9-4 17-4 26 0v6c-9-4-17-4-26 0-9-4-17-4-26 0z" fill="#ecfdf5"/>
+  <path d="M48 78v6" stroke="#134e4a" stroke-width="1.5"/>
+  <circle cx="70" cy="22" r="1.6" fill="#ecfdf5" opacity=".8"/>
+  <circle cx="24" cy="30" r="1.2" fill="#ecfdf5" opacity=".6"/>
+</svg>

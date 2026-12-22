@@ -12,6 +12,7 @@ import {
   primaryButton,
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useHref } from "@/context/PreviewContext";
 import { useSchedules } from "@/hooks/useSchedules";
 import { ChannelStatsCard } from "@/components/stats/ChannelStatsCard";
 import { authorOf, type Author } from "@/lib/authors";
@@ -91,6 +92,7 @@ function QueueSkeleton() {
 // Antrean kosong: dua gelembung logo dalam versi "belum terisi" (garis putus-putus),
 // ajakan membuat jadwal, dan satu baris kecil postingan terakhir yang terkirim.
 function EmptyQueue({ last, uid }: { last: ScheduleItem | null; uid?: string | undefined }) {
+  const href = useHref();
   return (
     <div className="flex flex-col items-center px-4 py-10 text-center sm:px-6">
       <svg width="72" height="72" viewBox="0 0 48 48" aria-hidden="true" className="mb-4">
@@ -114,7 +116,7 @@ function EmptyQueue({ last, uid }: { last: ScheduleItem | null; uid?: string | u
         Belum ada postingan yang menunggu dikirim ke saluran. Jadwal yang Anda
         buat akan muncul di sini.
       </p>
-      <Link href="/dashboard/schedule" className={`${primaryButton} mt-5`}>
+      <Link href={href("/schedule")} className={`${primaryButton} mt-5`}>
         <PlusIcon className="h-4 w-4" />
         Buat jadwal
       </Link>
@@ -150,6 +152,7 @@ function ActivitySkeleton() {
 
 export default function OverviewDashboardPage() {
   const { user } = useAuth();
+  const href = useHref();
   const { schedules, loaded, error, refreshing, refresh } = useSchedules();
   const [now, setNow] = useState(() => Date.now());
 
@@ -194,7 +197,7 @@ export default function OverviewDashboardPage() {
     {
       label: "Menunggu",
       value: stats.pending,
-      href: "/dashboard/schedule?status=pending",
+      href: href("/schedule?status=pending"),
       dot: "bg-amber-400",
       note: nextUp
         ? `Berikutnya: ${formatDayLabel(nextUp.scheduledAt, now)}, ${formatTime(nextUp.scheduledAt)}`
@@ -204,7 +207,7 @@ export default function OverviewDashboardPage() {
     {
       label: "Terkirim",
       value: stats.posted,
-      href: "/dashboard/schedule?status=posted",
+      href: href("/schedule?status=posted"),
       dot: "bg-emerald-500",
       note: "Riwayat 24 jam terakhir",
       alert: false,
@@ -212,7 +215,7 @@ export default function OverviewDashboardPage() {
     {
       label: "Gagal",
       value: stats.failed,
-      href: "/dashboard/schedule?status=failed",
+      href: href("/schedule?status=failed"),
       dot: "bg-rose-500",
       note: stats.failed > 0 ? "Cek errornya, lalu kirim ulang" : "Tidak ada yang gagal",
       alert: stats.failed > 0,
@@ -225,7 +228,7 @@ export default function OverviewDashboardPage() {
         title="Ringkasan"
         description="Kondisi jadwal postingan saluran seluruh staf saat ini."
         action={
-          <Link href="/dashboard/schedule" className={primaryButton}>
+          <Link href={href("/schedule")} className={primaryButton}>
             <PlusIcon className="h-4 w-4" />
             Buat jadwal
           </Link>
@@ -276,6 +279,10 @@ export default function OverviewDashboardPage() {
         ))}
       </nav>
 
+      {/* Desktop lebar: kiri Statistik + Antrean, kanan Aktivitas setinggi kolom kiri.
+          Di bawah xl semuanya bertumpuk satu kolom. */}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+      <div className="min-w-0 space-y-6">
       <ChannelStatsCard />
 
       {/* ANTREAN KIRIM */}
@@ -375,7 +382,7 @@ export default function OverviewDashboardPage() {
             {hiddenCount > 0 && (
               <div className="border-t border-line px-4 py-3 sm:px-6">
                 <Link
-                  href="/dashboard/schedule?status=pending"
+                  href={href("/schedule?status=pending")}
                   className="text-sm font-medium text-accent-fg hover:underline"
                 >
                   +{hiddenCount} jadwal lainnya
@@ -385,11 +392,15 @@ export default function OverviewDashboardPage() {
           </>
         )}
       </Card>
+      </div>
 
+      {/* Kolom kanan: di xl kartu mengisi tinggi kolom kiri (absolute), isinya scroll */}
+      <div className="min-w-0 xl:relative">
       <Card
         title="Aktivitas terbaru"
         description="Jadwal 24 jam terakhir dan yang akan datang"
-        bodyClassName=""
+        className="flex flex-col xl:absolute xl:inset-0"
+        bodyClassName="flex min-h-0 flex-1 flex-col"
       >
         {!loaded ? (
           <ActivitySkeleton />
@@ -402,33 +413,33 @@ export default function OverviewDashboardPage() {
             Belum ada aktivitas dalam 24 jam terakhir.
           </p>
         ) : (
-          <ul className="max-h-96 divide-y divide-line overflow-y-auto">
+          <ul className="max-h-96 min-h-0 flex-1 divide-y divide-line overflow-y-auto xl:max-h-none">
             {recent.map((item) => (
-              <li
-                key={item.id}
-                className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-6"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="flex text-xs">
+              <li key={item.id} className="px-4 py-3 sm:px-5">
+                {/* Badge di baris pembuat, jadi tetap rapi di kolom sempit */}
+                <div className="flex items-center justify-between gap-3">
+                  <p className="flex min-w-0 text-xs">
                     <AuthorChip author={authorOf(item, user?.uid)} />
                   </p>
-                  <p className="mt-1 truncate text-sm font-medium text-fg">
-                    {postSummary(item)}
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted">
-                    {formatDateTime(item.scheduledAt)} ·{" "}
-                    {channelName(item.channelJid)} ·{" "}
-                    {mediaLabel(item.mediaType)}
-                  </p>
+                  <span className="shrink-0">
+                    <StatusBadge status={item.status} />
+                  </span>
                 </div>
-                <div className="shrink-0">
-                  <StatusBadge status={item.status} />
-                </div>
+                <p className="mt-1 line-clamp-2 break-words text-sm font-medium text-fg">
+                  {postSummary(item)}
+                </p>
+                <p className="mt-0.5 text-xs text-muted">
+                  {formatDateTime(item.scheduledAt)} ·{" "}
+                  {channelName(item.channelJid)} ·{" "}
+                  {mediaLabel(item.mediaType)}
+                </p>
               </li>
             ))}
           </ul>
         )}
       </Card>
+      </div>
+      </div>
     </div>
   );
 }

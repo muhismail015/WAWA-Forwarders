@@ -2,7 +2,14 @@
 // supaya lokal/staging hanya menampilkan channel DEV dan production menampilkan channel prod.
 // Format: [{"channel_jid":"123@newsletter","name":"Nama Channel"}]
 
-export type Channel = { channel_jid: string; name: string };
+// photo: foto profil saluran. Saat ini hanya saluran contoh di /preview yang punya.
+export type Channel = { channel_jid: string; name: string; photo?: string };
+
+// Saluran contoh untuk mode preview /preview (design.md §16 / P26). JID-nya sengaja bukan JID asli.
+export const DEMO_CHANNELS: Channel[] = [
+  { channel_jid: "preview-kajian-pagi@newsletter", name: "Kajian Pagi", photo: "/demo/kajian-pagi.svg" },
+  { channel_jid: "preview-kabar-komunitas@newsletter", name: "Kabar Komunitas", photo: "/demo/kabar-komunitas.svg" },
+];
 
 export function parseChannels(raw: string | undefined): Channel[] {
   if (!raw?.trim()) return [];

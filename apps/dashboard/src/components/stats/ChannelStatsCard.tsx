@@ -6,17 +6,19 @@ import { Card, ErrorBanner, outlineButton } from "@/components/ui";
 import { ChannelSelect, PostRow, StatsEmpty, StatsSkeleton, Tile, formatFetched, formatNumber } from "./StatsParts";
 import { useChannelStats } from "@/hooks/useChannelStats";
 import { shortDate, subscriberChange, sumNewViews } from "@/lib/channelStats";
-import CHANNELS from "@/utils/constants/channels";
+import { useChannels, useHref } from "@/context/PreviewContext";
 
 // Ringkasan statistik di halaman Ringkasan: angka utama dan 3 postingan teratas, 30 hari.
 // Grafik dan rincian ada di /dashboard/statistik (design.md §14 / P24 A).
 const DAYS = 30;
 
 export function ChannelStatsCard() {
-  const [jid, setJid] = useState(CHANNELS[0]?.channel_jid ?? "");
+  const channels = useChannels();
+  const href = useHref();
+  const [jid, setJid] = useState(channels[0]?.channel_jid ?? "");
   const { data, error, loading, reload } = useChannelStats(jid, DAYS);
 
-  if (!CHANNELS.length) return null;
+  if (!channels.length) return null;
 
   const series = data?.jid === jid ? data : null;
   const change = series ? subscriberChange(series.days) : null;
@@ -31,7 +33,7 @@ export function ChannelStatsCard() {
           : `${DAYS} hari terakhir, diperbarui tiap hari pukul 03.00 WIB.`
       }
       action={
-        <Link href="/dashboard/statistik" className={`${outlineButton} min-h-11 px-3 py-1.5 text-xs sm:min-h-9`}>
+        <Link href={href("/statistik")} className={`${outlineButton} min-h-11 px-3 py-1.5 text-xs sm:min-h-9`}>
           Lihat statistik lengkap
         </Link>
       }
@@ -47,7 +49,7 @@ export function ChannelStatsCard() {
           <StatsEmpty tracked={series.tracked} />
         ) : (
           <div className="space-y-5" aria-busy={loading}>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-3">
               <Tile
                 label="Pengikut"
                 value={series.latest.subscribers === null ? "-" : formatNumber(series.latest.subscribers)}

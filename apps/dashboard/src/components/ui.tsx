@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
+import { toast } from "react-toastify";
 import { STATUS_LABEL, type ScheduleStatus } from "@/lib/schedules";
 import Image from "next/image";
-import { CloseIcon, CoffeeIcon } from "./icons";
+import { CoffeeIcon } from "./icons";
 import { LogoMark } from "./logo";
 
 export function PageHeader({
@@ -83,51 +84,25 @@ export const inputClass =
 
 export const labelClass = "mb-1.5 block text-sm font-medium text-fg-soft";
 
-export type Notice = { type: "success" | "error"; text: string };
+// note: keterangan tambahan, tampil lebih kecil di baris bawah (mis. penanda data contoh di preview)
+export type Notice = { type: "success" | "error"; text: string; note?: string };
 
-// Notifikasi kecil yang hilang sendiri setelah 5 detik
+// Notifikasi kecil lewat react-toastify (design.md §17 / P27). Wadahnya <AppToaster /> di app/layout.tsx,
+// jadi notifikasi tetap tampil walau halaman berpindah.
 export function useNotice() {
-  const [notice, setNotice] = useState<Notice | null>(null);
-
-  useEffect(() => {
-    if (!notice) return;
-    const timeout = window.setTimeout(() => setNotice(null), 5000);
-    return () => window.clearTimeout(timeout);
-  }, [notice]);
-
-  const dismiss = useCallback(() => setNotice(null), []);
-  return { notice, show: setNotice, dismiss };
-}
-
-export function Toast({
-  notice,
-  onClose,
-}: {
-  notice: Notice | null;
-  onClose: () => void;
-}) {
-  if (!notice) return null;
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className={`fixed inset-x-4 bottom-4 z-50 flex items-start gap-3 rounded-lg border bg-surface px-4 py-3 text-sm shadow-lg sm:inset-x-auto sm:right-6 sm:bottom-6 sm:max-w-sm ${
-        notice.type === "success"
-          ? "border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300"
-          : "border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300"
-      }`}
-    >
-      <span className="flex-1">{notice.text}</span>
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label="Tutup notifikasi"
-        className="text-muted hover:text-fg-soft"
-      >
-        <CloseIcon className="h-4 w-4" />
-      </button>
-    </div>
-  );
+  const show = useCallback((notice: Notice) => {
+    const content = notice.note ? (
+      <div>
+        <p>{notice.text}</p>
+        <p className="mt-0.5 text-xs text-muted">{notice.note}</p>
+      </div>
+    ) : (
+      notice.text
+    );
+    if (notice.type === "success") toast.success(content);
+    else toast.error(content);
+  }, []);
+  return { show };
 }
 
 export function ErrorBanner({

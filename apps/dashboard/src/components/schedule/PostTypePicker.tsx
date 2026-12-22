@@ -36,7 +36,8 @@ export function PostTypePicker({
       <legend className="mb-1.5 block text-sm font-medium text-fg-soft">
         Jenis postingan
       </legend>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+      {/* Kolom mengikuti lebar isian form (@container di halaman Jadwal), bukan layar: sebagian lebar dipakai pratinjau HP */}
+      <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @3xl:grid-cols-5">
         {TYPES.map(({ type, hint, Icon }) => {
           const selected = value === type;
           return (

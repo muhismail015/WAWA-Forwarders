@@ -3,7 +3,7 @@
 import { LoadingRegion, Skeleton, Spinner, outlineButton } from "@/components/ui";
 import { postTitle, type PostStats } from "@/lib/channelStats";
 import { MEDIA_LABEL } from "@/lib/schedules";
-import CHANNELS from "@/utils/constants/channels";
+import { useChannels } from "@/context/PreviewContext";
 
 // Bagian yang dipakai bersama kartu Ringkasan dan halaman Statistik (design.md §13, §14)
 
@@ -16,7 +16,7 @@ export const formatFetched = (ms: number) =>
 
 export function Tile({ label, value, note }: { label: string; value: string; note?: string | undefined }) {
   return (
-    <div className="rounded-lg border border-line px-4 py-3">
+    <div className="min-w-0 rounded-lg border border-line px-3 py-3 sm:px-4">
       <p className="text-xs text-muted">{label}</p>
       <p className="mt-1 text-2xl font-semibold text-fg tabular-nums">{value}</p>
       {note && <p className="mt-0.5 text-xs text-muted">{note}</p>}
@@ -52,7 +52,8 @@ export function PostRow({ post, rank }: { post: PostStats; rank?: number }) {
 }
 
 export function ChannelSelect({ value, onChange }: { value: string; onChange: (jid: string) => void }) {
-  if (CHANNELS.length < 2) return null;
+  const channels = useChannels();
+  if (channels.length < 2) return null;
   return (
     <label className="flex items-center gap-2 text-sm text-fg-soft">
       <span>Saluran</span>
@@ -61,7 +62,7 @@ export function ChannelSelect({ value, onChange }: { value: string; onChange: (j
         onChange={(e) => onChange(e.target.value)}
         className="min-h-11 cursor-pointer rounded-lg border border-line-strong bg-surface px-3 text-sm text-fg focus-visible:outline-2 focus-visible:outline-accent sm:min-h-9"
       >
-        {CHANNELS.map((c) => (
+        {channels.map((c) => (
           <option key={c.channel_jid} value={c.channel_jid}>
             {c.name}
           </option>
@@ -133,7 +134,7 @@ export function StatsEmpty({ tracked }: { tracked: boolean }) {
 export function StatsSkeleton({ tiles = 2, charts = 1 }: { tiles?: number; charts?: number }) {
   return (
     <LoadingRegion label="Memuat statistik saluran" className="space-y-4">
-      <div className={`grid gap-3 sm:grid-cols-2 ${tiles > 2 ? "xl:grid-cols-4" : ""}`}>
+      <div className={`grid grid-cols-2 gap-3 ${tiles > 2 ? "xl:grid-cols-4" : ""}`}>
         {Array.from({ length: tiles }, (_, i) => (
           <Skeleton key={i} className="h-20" />
         ))}

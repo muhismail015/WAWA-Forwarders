@@ -1,4 +1,4 @@
-import CHANNELS from "@/utils/constants/channels";
+import CHANNELS, { DEMO_CHANNELS } from "@/utils/constants/channels";
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:6100";
@@ -62,7 +62,7 @@ export const mediaLabel = (type: string): string =>
   MEDIA_LABEL[type as MediaType] ?? (type === "link" ? "Link" : type);
 
 export const channelName = (jid: string) =>
-  CHANNELS.find((c) => c.channel_jid === jid)?.name || jid;
+  (CHANNELS.find((c) => c.channel_jid === jid) ?? DEMO_CHANNELS.find((c) => c.channel_jid === jid))?.name || jid;
 
 export const formatDateTime = (ts: number) =>
   new Date(ts).toLocaleString("id-ID", {

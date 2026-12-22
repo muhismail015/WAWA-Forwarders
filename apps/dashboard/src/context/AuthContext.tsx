@@ -6,7 +6,10 @@ import {
   useEffect,
   useState,
   useCallback,
+  useMemo,
 } from "react";
+import { useRouter } from "next/navigation";
+import { DEMO_USER_EMAIL, DEMO_USER_ID, DEMO_USER_NAME } from "@/lib/demo/store";
 import {
   GoogleAuthProvider,
   signInWithPopup,
@@ -197,3 +200,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 }
 
 export const useAuth = () => useContext(AuthContext);
+
+// Akun contoh untuk mode preview /preview (design.md §16 / P26). Tidak memakai Firebase.
+// Hanya field User yang dipakai dashboard yang diisi; token tidak pernah dikirim ke API.
+const DEMO_USER = {
+  uid: DEMO_USER_ID,
+  email: DEMO_USER_EMAIL,
+  displayName: DEMO_USER_NAME,
+  photoURL: null,
+  getIdToken: async () => "preview",
+} as unknown as User;
+
+export function DemoAuthProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const value = useMemo<AuthContextType>(
+    () => ({
+      user: DEMO_USER,
+      loading: false,
+      signingIn: false,
+      // Super Admin supaya pengunjung bisa melihat semua menu, termasuk Whitelist
+      isSuperAdmin: true,
+      authError: null,
+      clearAuthError: () => {},
+      loginWithGoogle: async () => router.push("/login"),
+      logout: async () => router.push("/login"),
+    }),
+    [router],
+  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}

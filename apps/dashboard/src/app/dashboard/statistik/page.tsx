@@ -29,7 +29,7 @@ import {
   totalReactions,
   type PostSort,
 } from "@/lib/channelStats";
-import CHANNELS from "@/utils/constants/channels";
+import { useChannels } from "@/context/PreviewContext";
 
 // Halaman Statistik saluran (design.md §14 / P24 A)
 
@@ -56,7 +56,8 @@ const Note = ({ children }: { children: ReactNode }) => (
 
 export default function StatistikPage() {
   const { isSuperAdmin } = useAuth();
-  const [jid, setJid] = useState(CHANNELS[0]?.channel_jid ?? "");
+  const channels = useChannels();
+  const [jid, setJid] = useState(channels[0]?.channel_jid ?? "");
   const [days, setDays] = useState<StatsRange>(30);
   const [sort, setSort] = useState<PostSort>("views");
   const [shown, setShown] = useState(POSTS_STEP);
@@ -92,7 +93,7 @@ export default function StatistikPage() {
         action={isSuperAdmin && series?.tracked ? <SnapshotButton busy={snapshotting} onClick={onSnapshot} /> : undefined}
       />
 
-      {!CHANNELS.length ? (
+      {!channels.length ? (
         <Note>Belum ada saluran. Isi NEXT_PUBLIC_CHANNELS saat build dashboard.</Note>
       ) : (
         <>
@@ -111,7 +112,7 @@ export default function StatistikPage() {
             <StatsEmpty tracked={series.tracked} />
           ) : (
             <div className={`space-y-6 transition-opacity ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                 <Tile
                   label="Pengikut"
                   value={series.latest.subscribers === null ? "-" : formatNumber(series.latest.subscribers)}
