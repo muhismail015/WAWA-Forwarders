@@ -6,6 +6,7 @@ import { uploadRoutes } from "./routes/upload.routes.js";
 import { whitelistRoutes } from "./routes/whitelist.routes.js";
 import { healthRoutes } from "./routes/health.routes.js";
 import { statsRoutes } from "./routes/stats.routes.js";
+import { waRoutes } from "./routes/wa.routes.js";
 import { STATS_CHANNEL_JIDS, STATS_COLLECTIONS } from "./controllers/stats.controller";
 import {
   INSTANCE_ID,
@@ -27,6 +28,7 @@ const app = new Elysia()
   .use(healthRoutes)
   .use(whitelistRoutes)
   .use(statsRoutes)
+  .use(waRoutes)
   .onError(({ code, error, set }) => {
     if (code === "VALIDATION") {
       set.status = 400;
