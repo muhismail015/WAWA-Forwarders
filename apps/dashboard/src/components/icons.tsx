@@ -134,6 +134,21 @@ export const ChevronsRightIcon = (p: SVGProps<SVGSVGElement>) => (
   </Icon>
 );
 
+// Panel kiri + arah: tombol ciutkan/buka sidebar di topbar
+export const PanelLeftCloseIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <rect x="3" y="3" width="18" height="18" rx="2" />
+    <path d="M9 3v18M16 15l-3-3 3-3" />
+  </Icon>
+);
+
+export const PanelLeftOpenIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <rect x="3" y="3" width="18" height="18" rx="2" />
+    <path d="M9 3v18M14 9l3 3-3 3" />
+  </Icon>
+);
+
 export const PauseIcon = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
     <path d="M9 5v14M15 5v14" />

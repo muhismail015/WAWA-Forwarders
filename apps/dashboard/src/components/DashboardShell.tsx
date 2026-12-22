@@ -5,12 +5,12 @@ import {
   CalendarIcon,
   ChartIcon,
   ChevronDownIcon,
-  ChevronsLeftIcon,
-  ChevronsRightIcon,
   CloseIcon,
   HomeIcon,
   LogoutIcon,
   MenuIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   ShieldIcon,
   UserIcon,
   PhoneLinkIcon,
@@ -261,12 +261,13 @@ export default function DashboardShell({
 
       {/* SIDEBAR */}
       <aside
+        id="sidebar-utama"
         className={`sidebar fixed inset-y-0 left-0 z-50 flex h-screen w-64 shrink-0 flex-col bg-slate-900 text-slate-300 transition-transform duration-200 ease-out md:sticky md:top-0 md:translate-x-0 ${
           isSidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
         aria-label="Navigasi utama"
         // Saat diciutkan (desktop), klik di area kosong sidebar langsung membukanya.
-        // Link dan tombol tetap menjalankan aksinya sendiri; versi keyboard = tombol "Buka sidebar".
+        // Link dan tombol tetap menjalankan aksinya sendiri; versi keyboard = tombol "Buka sidebar" di topbar.
         onClick={(e) => {
           if (!isCollapsed || !window.matchMedia("(min-width: 48rem)").matches) return;
           if ((e.target as HTMLElement).closest("a, button, [tabindex]")) return;
@@ -341,28 +342,6 @@ export default function DashboardShell({
           })}
         </nav>
 
-        {/* Tombol ciutkan (desktop saja) */}
-        <div className="hidden shrink-0 px-3 pb-2 md:block">
-          <button
-            type="button"
-            onClick={() => setSidebarPref(isCollapsed ? "expanded" : "collapsed")}
-            className="sidebar-link relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-400 transition hover:bg-white/5 hover:text-white focus-visible:outline-2 focus-visible:outline-emerald-400"
-          >
-            {isCollapsed ? (
-              <ChevronsRightIcon className="h-5 w-5 shrink-0" />
-            ) : (
-              <ChevronsLeftIcon className="h-5 w-5 shrink-0" />
-            )}
-            {/* Nama tombol = teks ini (tetap terbaca pembaca layar walau disembunyikan saat ciut) */}
-            <span className="sidebar-label">
-              {isCollapsed ? "Buka sidebar" : "Ciutkan sidebar"}
-            </span>
-            <span className="sidebar-tip pointer-events-none absolute left-full top-1/2 z-10 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-md bg-slate-800 px-2 py-1 text-xs text-white shadow-lg ring-1 ring-white/10" aria-hidden="true">
-              Buka sidebar
-            </span>
-          </button>
-        </div>
-
         {/* Status sistem */}
         <div className="sidebar-status shrink-0 border-t border-white/10 px-5 py-4 text-xs">
           {/* Saat diciutkan, bisa difokus dengan Tab supaya status terbaca lewat tooltip */}
@@ -430,6 +409,20 @@ export default function DashboardShell({
             aria-label="Buka menu"
           >
             <MenuIcon className="h-5 w-5" />
+          </button>
+          {/* Ciutkan/buka sidebar (desktop). Ikon dipilih lewat CSS dari html[data-sidebar],
+              jadi langsung benar sejak render pertama tanpa berkedip. */}
+          <button
+            type="button"
+            className="-ml-1.5 hidden cursor-pointer rounded-md p-1.5 text-fg-soft transition hover:bg-surface-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-emerald-500 active:bg-line md:inline-flex"
+            onClick={() => setSidebarPref(isCollapsed ? "expanded" : "collapsed")}
+            aria-controls="sidebar-utama"
+            aria-expanded={!isCollapsed}
+            aria-label={isCollapsed ? "Buka sidebar" : "Ciutkan sidebar"}
+            title={isCollapsed ? "Buka sidebar" : "Ciutkan sidebar"}
+          >
+            <PanelLeftCloseIcon className="sidebar-expanded-only h-5 w-5" aria-hidden="true" />
+            <PanelLeftOpenIcon className="sidebar-collapsed-only h-5 w-5" aria-hidden="true" />
           </button>
           <span className="md:hidden">
             <LogoLockup layout="landscape" variant="tile" showTagline={false} />
