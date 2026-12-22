@@ -162,7 +162,7 @@ export default function WhitelistPage() {
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Whitelist Email"
         description="Hanya email di daftar ini yang bisa masuk ke dashboard."

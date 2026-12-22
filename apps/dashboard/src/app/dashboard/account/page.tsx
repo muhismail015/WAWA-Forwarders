@@ -39,7 +39,7 @@ export default function AccountPage() {
   ];
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Akun"
         description="Informasi akun Google yang Anda pakai untuk masuk."

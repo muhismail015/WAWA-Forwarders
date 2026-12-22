@@ -13,6 +13,7 @@ import {
   MenuIcon,
   ShieldIcon,
   UserIcon,
+  PhoneLinkIcon,
 } from "@/components/icons";
 import { LogoLockup, LogoMark } from "@/components/logo";
 import { ThemeMenu } from "@/components/ThemeMenu";
@@ -20,6 +21,8 @@ import { Credits, UserAvatar } from "@/components/ui";
 import { API_BASE_URL } from "@/lib/schedules";
 import { SIDEBAR_KEY, type SidebarPref } from "@/lib/theme";
 import { useHref, usePreview } from "@/context/PreviewContext";
+import { useApi } from "@/lib/api";
+import { sidebarWaStatus, type WaPublicState } from "@/lib/waSession";
 import { LogoutDialog } from "@/components/LogoutDialog";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -84,6 +87,12 @@ const NAVIGATION: { group: string; items: NavItem[] }[] = [
         icon: ShieldIcon,
         adminOnly: true,
       },
+      {
+        name: "Koneksi WhatsApp",
+        href: "/whatsapp",
+        icon: PhoneLinkIcon,
+        adminOnly: true,
+      },
     ],
   },
 ];
@@ -110,7 +119,7 @@ function DashboardSkeleton() {
           <div className={`${bar} h-6 w-32 bg-surface-muted md:invisible`} />
           <div className={`${bar} h-8 w-8 rounded-full bg-surface-muted`} />
         </div>
-        <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <div className="w-full space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <div className="space-y-2">
             <div className={`${bar} h-7 w-48 bg-surface-muted`} />
             <div className={`${bar} h-4 w-72 max-w-full bg-surface-muted`} />
@@ -140,6 +149,8 @@ export default function DashboardShell({
   const [isLogoutOpen, setIsLogoutOpen] = useState(false);
   const [apiInfo, setApiInfo] = useState<ApiInfo | null>(null);
   const [isApiOnline, setIsApiOnline] = useState<boolean | null>(null);
+  const [waState, setWaState] = useState<WaPublicState | null>(null);
+  const api = useApi();
   const dropdownRef = useRef<HTMLDivElement>(null);
   const isCollapsed = useSyncExternalStore(
     subscribeSidebar,
@@ -166,6 +177,26 @@ export default function DashboardShell({
     const interval = window.setInterval(fetchApiInfo, 60000);
     return () => window.clearInterval(interval);
   }, [demo]);
+
+  // Status koneksi WhatsApp gateway (design.md §20 / P30), dicek tiap 30 detik.
+  // API lama tanpa /api/wa membalas 404: status tetap null dan sidebar memakai perilaku lama.
+  useEffect(() => {
+    if (!user) return;
+    const fetchWa = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await api("/api/wa/status", { signal: AbortSignal.timeout(15000) });
+        if (!res.ok) return;
+        const data = (await res.json()) as { state?: WaPublicState };
+        setWaState(data.state ?? null);
+      } catch {
+        // API tidak terjangkau sudah ditangani cek /api/info
+      }
+    };
+    void fetchWa();
+    const interval = window.setInterval(fetchWa, 30000);
+    return () => window.clearInterval(interval);
+  }, [api, user]);
 
   // Tutup dropdown saat klik di luar, tutup dropdown & drawer dengan Escape
   useEffect(() => {
@@ -211,13 +242,8 @@ export default function DashboardShell({
 
   // Server API yang menjalankan penjadwal (cron kirim tiap menit). Bila tidak terjangkau,
   // jadwal tidak terkirim, jadi itulah yang disampaikan ke pengguna.
-  const serverStatus = demo
-    ? "Data contoh"
-    : isApiOnline === null
-      ? "Memeriksa penjadwal..."
-      : isApiOnline
-        ? "Penjadwal aktif"
-        : "Penjadwal tidak terjangkau";
+  const sidebarStatus = sidebarWaStatus(demo ? true : isApiOnline, waState);
+  const serverStatus = demo && waState === "open" ? "Data contoh" : sidebarStatus.label;
   const displayName = user.displayName || user.email?.split("@")[0] || "Pengguna";
   const isTestData =
     apiInfo?.scheduleCollection && apiInfo.scheduleCollection !== "schedules";
@@ -346,13 +372,13 @@ export default function DashboardShell({
           >
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${
-                demo
+                demo && waState === "open"
                   ? "bg-amber-400"
-                  : isApiOnline === null
-                  ? "bg-slate-500"
-                  : isApiOnline
+                  : sidebarStatus.tone === "good"
                     ? "bg-emerald-400"
-                    : "bg-rose-500"
+                    : sidebarStatus.tone === "bad"
+                      ? "bg-rose-500"
+                      : "bg-slate-500"
               }`}
               aria-hidden="true"
             />
@@ -479,7 +505,7 @@ export default function DashboardShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main className="w-full flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           {children}
         </main>
 

@@ -127,6 +127,7 @@ jobs:
           NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: dummy
           NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: dummy
           NEXT_PUBLIC_FIREBASE_APP_ID: dummy
+          NEXT_PUBLIC_SITE_URL: https://example.invalid
         run: bun --filter @wawa/dashboard build:cf
 
   # ── Versi (hanya push, setelah semua cek yang jalan lolos) ─────────────
@@ -226,6 +227,10 @@ jobs:
       NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
       NEXT_PUBLIC_FIREBASE_APP_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_APP_ID }}
       NEXT_PUBLIC_CHANNELS: ${{ vars.NEXT_PUBLIC_CHANNELS }}
+      # URL publik dashboard (og:image, canonical, sitemap). Diisi per GitHub Environment.
+      NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+      # Hanya production yang boleh diindeks mesin pencari
+      NEXT_PUBLIC_ALLOW_INDEXING: ${{ github.ref_name == 'main' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2

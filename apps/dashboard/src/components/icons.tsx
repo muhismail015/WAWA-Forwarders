@@ -196,3 +196,12 @@ export const CheckIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="m5 12.5 4.5 4.5L19 7.5" />
   </Icon>
 );
+
+// HP dengan sinyal: koneksi nomor WhatsApp bot (halaman Koneksi WhatsApp)
+export const PhoneLinkIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <rect x="5" y="3" width="10" height="18" rx="2" />
+    <path d="M9 18h2" />
+    <path d="M18 8.5a4 4 0 0 1 0 5M20.5 6a7.5 7.5 0 0 1 0 10" />
+  </Icon>
+);

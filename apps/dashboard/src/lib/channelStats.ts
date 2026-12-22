@@ -1,4 +1,5 @@
 import { MEDIA_LABEL, type MediaType } from "./schedules";
+import { stripWa } from "./waFormat";
 
 // Bentuk balasan GET /api/stats/:jid (apps/api/src/lib/channelStats.ts, design.md §13 / P23, §14 / P24)
 export type StatsDay = {
@@ -111,7 +112,7 @@ const TYPE_WORD: Record<string, string> = { text: "teks", media: "media", poll: 
 
 // Judul baris postingan. muted = teks pengganti, bukan isi postingan.
 export function postTitle(post: PostStats): { text: string; muted: boolean } {
-  if (post.summary) return { text: post.summary, muted: false };
+  if (post.summary) return { text: stripWa(post.summary), muted: false };
   if (post.mediaType) return { text: NO_TEXT[post.mediaType], muted: true };
   const word = post.type ? (TYPE_WORD[post.type] ?? post.type) : null;
   const when = post.timestamp ? shortDateTime(post.timestamp) : null;

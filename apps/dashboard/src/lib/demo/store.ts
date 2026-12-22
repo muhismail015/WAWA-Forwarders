@@ -1,6 +1,7 @@
 import type { ChannelStats, PostStats, StatsDay } from "@/lib/channelStats";
 import type { MediaType, PollData, ScheduleItem } from "@/lib/schedules";
 import { DEMO_CHANNELS } from "@/utils/constants/channels";
+import { createDemoWa } from "./waSession";
 
 // Data contoh untuk mode preview /preview (design.md §16 / P26).
 // Meniru balasan API (apps/api) secukupnya untuk halaman dashboard, sepenuhnya di memori browser:
@@ -201,6 +202,7 @@ export function createDemoStore(createdAt = Date.now()) {
   let schedules = seedSchedules(createdAt);
   let whitelist = seedWhitelist(createdAt);
   let counter = 0;
+  const wa = createDemoWa(createdAt);
   const nextId = (prefix: string) => `${prefix}-baru-${++counter}`;
 
   // Jadwal contoh yang jatuh tempo dianggap terkirim, seperti cron API tiap menit
@@ -308,6 +310,25 @@ export function createDemoStore(createdAt = Date.now()) {
         if (!whitelist.some((w) => w.id === id)) return notFound;
         whitelist = whitelist.filter((w) => w.id !== id);
         return json(200, { success: true });
+      }
+    }
+
+    // Koneksi WhatsApp (design.md §20 / P30): /api/wa/status, /api/wa/session[/aksi]
+    if (resource === "wa") {
+      if (id === "status" && method === "GET") return json(200, wa.status(now));
+      if (id === "session" && !action && method === "GET") return json(200, wa.session(now));
+      if (id === "session" && method === "POST") {
+        const result =
+          action === "pairing"
+            ? wa.pairing(String(body.number ?? ""), now)
+            : action === "restart"
+              ? wa.restart(now)
+              : action === "logout"
+                ? wa.logout(now)
+                : action === "simulate-scan"
+                  ? wa.simulateScan(now)
+                  : null;
+        if (result) return json(result.status, result.body);
       }
     }
 

@@ -3,7 +3,7 @@
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { ImageIcon, PauseIcon, PlayIcon, VideoIcon } from "@/components/icons";
 import { formatTime, type MediaType, type PollData } from "@/lib/schedules";
-import { parseWa, type WaNode } from "@/lib/waFormat";
+import { parseWaBlocks, type WaNode } from "@/lib/waFormat";
 import type { Channel } from "@/utils/constants/channels";
 
 // Pratinjau postingan di saluran, berbentuk layar HP (design.md §16 / P26).
@@ -11,7 +11,7 @@ import type { Channel } from "@/utils/constants/channels";
 // Warna latar/gelembung meniru nuansa aplikasi chat (terang dan gelap) tanpa logo WhatsApp.
 
 const bubble =
-  "max-w-[85%] rounded-lg bg-white text-[13px] leading-snug text-[#111b21] shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] dark:bg-[#1f2c34] dark:text-[#e9edef]";
+  "max-w-[85%] rounded-lg bg-white text-[12px] leading-snug text-[#111b21] shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] dark:bg-[#1f2c34] dark:text-[#e9edef]";
 const metaText = "text-[11px] text-[#54656f] dark:text-[#aebac1]";
 
 function WaText({ nodes }: { nodes: WaNode[] }) {
@@ -19,7 +19,7 @@ function WaText({ nodes }: { nodes: WaNode[] }) {
     <>
       {nodes.map((node, i) => {
         if (typeof node === "string") return <Fragment key={i}>{node}</Fragment>;
-        if (node.type === "code") return <code key={i} className="font-mono text-[12px]">{node.text}</code>;
+        if (node.type === "code") return <code key={i} className="font-mono text-[11px]">{node.text}</code>;
         if (node.type === "link") {
           return (
             <a
@@ -53,12 +53,46 @@ function Bubble({ time, children, padded = true }: { time: string; children: Rea
   );
 }
 
+// Teks + daftar + kutipan seperti di WhatsApp: penanda baris diganti titik/nomor dengan indentasi menggantung
 function Caption({ text }: { text: string }) {
   if (!text.trim()) return null;
   return (
-    <p className="whitespace-pre-wrap wrap-break-word">
-      <WaText nodes={parseWa(text)} />
-    </p>
+    <div className="wrap-break-word">
+      {parseWaBlocks(text).map((block, i) => {
+        if (block.type === "text") {
+          return (
+            <p key={i} className="whitespace-pre-wrap">
+              <WaText nodes={block.nodes} />
+            </p>
+          );
+        }
+        if (block.type === "quote") {
+          return (
+            <div key={i} className="my-0.5 border-l-[3px] border-[#8696a0]/60 pl-2 text-[#54656f] dark:text-[#aebac1]">
+              {block.lines.map((line, j) => (
+                <p key={j} className="whitespace-pre-wrap">
+                  <WaText nodes={line} />
+                </p>
+              ))}
+            </div>
+          );
+        }
+        const items = block.type === "ul" ? block.items.map((nodes) => ({ n: "•", nodes })) : block.items.map((it) => ({ n: `${it.n}.`, nodes: it.nodes }));
+        const List = block.type === "ul" ? "ul" : "ol";
+        return (
+          <List key={i} className="list-none">
+            {items.map((item, j) => (
+              <li key={j} className="flex gap-1.5">
+                <span aria-hidden="true" className="shrink-0 tabular-nums">{item.n}</span>
+                <span className="min-w-0 whitespace-pre-wrap">
+                  <WaText nodes={item.nodes} />
+                </span>
+              </li>
+            ))}
+          </List>
+        );
+      })}
+    </div>
   );
 }
 
@@ -106,7 +140,7 @@ function VoiceNote({ url, time, avatar }: { url: string | null; time: string; av
           }}
         />
       )}
-      <div className="flex w-56 max-w-full items-center gap-2">
+      <div className="flex w-44 max-w-full items-center gap-2">
         {avatar}
         <button
           type="button"
@@ -143,7 +177,7 @@ function PollBubble({ poll, time }: { poll: PollData; time: string }) {
   const shown = options.length ? options : ["Opsi 1", "Opsi 2"];
   return (
     <Bubble time={time}>
-      <div className="w-56 max-w-full">
+      <div className="w-44 max-w-full">
         <p className={`font-semibold ${poll.question.trim() ? "" : "text-[#54656f] dark:text-[#aebac1]"}`}>
           {poll.question.trim() || "Pertanyaan polling"}
         </p>
@@ -216,7 +250,7 @@ export function ChannelPhonePreview({
   let content: ReactNode;
   if (isEmpty) {
     content = (
-      <p className="mx-auto mt-auto max-w-56 rounded-lg bg-[#fff5c4] px-3 py-2 text-center text-[12px] text-[#54656f] dark:bg-[#182229] dark:text-[#aebac1]">
+      <p className="mx-auto mt-auto max-w-44 rounded-lg bg-[#fff5c4] px-3 py-2 text-center text-[12px] text-[#54656f] dark:bg-[#182229] dark:text-[#aebac1]">
         Tulis isi postingan untuk melihat pratinjaunya di sini.
       </p>
     );
@@ -238,14 +272,14 @@ export function ChannelPhonePreview({
   } else if (mediaType === "image" || mediaType === "video") {
     content = (
       <Bubble time={time} padded={false}>
-        <div className="w-56 max-w-full">
+        <div className="w-44 max-w-full">
           {!mediaUrl ? (
             <MediaPlaceholder kind={mediaType} />
           ) : mediaType === "image" ? (
             // eslint-disable-next-line @next/next/no-img-element -- pratinjau blob/URL, bukan aset statis
-            <img src={mediaUrl} alt="Gambar postingan" className="max-h-72 w-full rounded-md bg-black/5 object-cover" />
+            <img src={mediaUrl} alt="Gambar postingan" className="max-h-56 w-full rounded-md bg-black/5 object-cover" />
           ) : (
-            <video src={mediaUrl} controls playsInline preload="metadata" className="max-h-72 w-full rounded-md bg-black" />
+            <video src={mediaUrl} controls playsInline preload="metadata" className="max-h-56 w-full rounded-md bg-black" />
           )}
           {hasText && (
             <div className="px-1.5 pt-1.5">
@@ -264,10 +298,10 @@ export function ChannelPhonePreview({
   }
 
   return (
-    <figure className="mx-auto w-full max-w-68">
+    <figure className="mx-auto w-full max-w-52">
       {/* Bingkai HP */}
       <div className="rounded-[2.25rem] bg-slate-800 p-2 shadow-lg ring-1 ring-black/10 dark:bg-slate-950 dark:ring-white/10">
-        <div className="flex h-120 flex-col overflow-hidden rounded-[1.75rem] bg-[#efeae2] dark:bg-[#0b141a]">
+        <div className="flex h-96 flex-col overflow-hidden rounded-[1.75rem] bg-[#efeae2] dark:bg-[#0b141a]">
           <div className="flex h-6 shrink-0 items-center justify-center bg-white dark:bg-[#1f2c34]" aria-hidden="true">
             <span className="h-1.5 w-14 rounded-full bg-slate-300 dark:bg-slate-600" />
           </div>

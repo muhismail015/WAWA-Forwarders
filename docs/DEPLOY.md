@@ -63,6 +63,8 @@ Env penting untuk staging:
 
 - `APP_ENV=staging`: penjaga kirim aktif. Hanya JID di `DEV_ALLOWED_JIDS` yang boleh dikirimi.
 - `WA_PAIRING_NUMBER=6289675534789`: nomor WA staging, untuk login lewat kode pairing (lihat langkah 4).
+- `WA_EXPECTED_NUMBER=6289675534789`: hanya nomor ini yang boleh tertaut ke gateway staging. Nomor lain yang tertaut (lewat QR atau kode pairing dari dashboard) langsung dikeluarkan. Di production isi dengan nomor bot prod.
+- Koneksi juga bisa dikelola dari dashboard: **Pengaturan > Koneksi WhatsApp** (Super Admin), untuk scan QR, minta kode pairing, sambung ulang, atau keluarkan bot. Butuh `GATEWAY_API_TOKEN` terisi; tanpa token, fitur ini ditolak gateway.
 - `DEV_ALLOWED_JIDS`: grup dev, channel "Testing (Dev Only)", dan nomor tester (`62xxx@s.whatsapp.net`, juga `xxx@lid` kalau log blokir menunjukkan LID).
 - `GOOGLE_SA_CREDENTIALS_B64`: **kosongkan**. Spreadsheet eduwisata hanya ada versi production, dan isinya data pelanggan asli.
 
@@ -144,7 +146,7 @@ Push image ke GHCR memakai `GITHUB_TOKEN` bawaan, jadi tidak perlu secret tambah
 Dashboard masih memakai **GitHub Environments** (`staging` untuk branch `dev`, `production` untuk `main`), karena variabel `NEXT_PUBLIC_*` berbeda per lingkungan:
 
 1. Cloudflare → My Profile → API Tokens → template **Edit Cloudflare Workers** → secret `CLOUDFLARE_API_TOKEN`. Account ID → secret `CLOUDFLARE_ACCOUNT_ID`. Isi di kedua environment, atau sebagai repository secret.
-2. Variables per environment: `NEXT_PUBLIC_API_URL` (domain api env tsb), `NEXT_PUBLIC_FIREBASE_*` (6 key), `NEXT_PUBLIC_CHANNELS` (JSON satu baris: staging = channel DEV saja).
+2. Variables per environment: `NEXT_PUBLIC_API_URL` (domain api env tsb), `NEXT_PUBLIC_FIREBASE_*` (6 key), `NEXT_PUBLIC_CHANNELS` (JSON satu baris: staging = channel DEV saja), `NEXT_PUBLIC_SITE_URL` (URL publik dashboard tanpa garis miring akhir, untuk og:image, canonical, dan sitemap). `NEXT_PUBLIC_ALLOW_INDEXING` tidak perlu diisi: CI mengisinya `true` hanya di `main`.
 3. Kalau worker pernah terhubung ke Workers Builds (Git integration), putuskan integrasinya supaya tidak ada dua jalur deploy.
 4. Tambahkan domain dashboard ke Firebase Auth → Authorized domains.
 

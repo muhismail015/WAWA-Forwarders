@@ -1,4 +1,5 @@
 import type { MediaType, PollData, ScheduleStatus } from "./schedules";
+import { stripWa } from "./waFormat";
 
 // Batas WhatsApp, sama dengan validasi di API (apps/api/src/lib/postContent.ts)
 export const POLL_MIN_OPTIONS = 2;
@@ -29,7 +30,7 @@ export function postSummary(item: {
   mediaUrl?: string | undefined;
 }): string {
   if (item.mediaType === "poll" && item.poll) return `Polling: ${item.poll.question}`;
-  if (item.text.trim()) return item.text;
+  if (item.text.trim()) return stripWa(item.text);
   // Jadwal jenis "Lagu" lama (dihapus, design.md §12): link-nya ada di mediaUrl
   if ((item.mediaType as string) === "link" && item.mediaUrl) return item.mediaUrl;
   return NO_TEXT[item.mediaType] ?? "(tanpa isi)";

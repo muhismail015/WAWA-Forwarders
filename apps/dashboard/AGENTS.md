@@ -103,6 +103,8 @@ src/
 | `POST /api/upload` (multipart `file`), `POST /api/upload/url` | Upload ke R2. MIME yang diizinkan: jpeg, png, webp, mp4 (maks 50 MB), audio mp3/m4a/aac/ogg/opus (maks 16 MB, gateway mengubahnya jadi pesan suara Ogg Opus lewat ffmpeg) |
 | `GET /api/stats/:jid?days=`, `POST /api/stats/:jid/snapshot` | Statistik saluran (snapshot harian). Snapshot manual khusus Super Admin |
 | `GET /api/whitelist/check` | Cek apakah email user boleh masuk |
+| `GET /api/wa/status` | Keadaan koneksi WhatsApp bot (badge sidebar, semua user) |
+| `GET /api/wa/session`, `POST /api/wa/session/{pairing,restart,logout}` | Halaman Koneksi WhatsApp, khusus Super Admin. Diteruskan ke gateway `/api/session` |
 | `GET/POST /api/whitelist`, `DELETE /api/whitelist/:id` | Kelola whitelist |
 
 **API → Baileys**: `POST {BAILEYS_API_URL}/api/messages/send` dengan body `{ scheduleId, channelJid, text, mediaUrl, mediaType, poll }` (`mediaType`: image, video, audio = pesan suara, poll; `poll`: `{ question, options[], multiple }`). Baileys membalas `{ status: "success", data }` atau `{ error }` dengan HTTP 4xx/5xx. Endpoint ini tanpa autentikasi dan baru `listen` setelah socket WhatsApp `open` pertama kali.

@@ -5,7 +5,8 @@ import { outlineButton, primaryButton } from "@/components/buttonStyles";
 import { CalendarIcon, HomeIcon } from "@/components/icons";
 
 export const metadata: Metadata = {
-  title: "Halaman tidak ditemukan · WAWA Scheduler",
+  title: "Halaman tidak ditemukan",
+  robots: { index: false, follow: false },
 };
 
 export default function NotFound() {

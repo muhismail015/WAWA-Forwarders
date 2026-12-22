@@ -47,3 +47,8 @@ describe("lastPosted", () => {
     expect(lastPosted([])).toBeNull();
   });
 });
+
+describe("postSummary tanpa penanda format", () => {
+  test("teks berformat WhatsApp tampil bersih di daftar", () =>
+    expect(postSummary({ mediaType: "none", text: "*Kajian Subuh* tema _lisan_" })).toBe("Kajian Subuh tema lisan"));
+});

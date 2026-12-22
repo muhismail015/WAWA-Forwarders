@@ -100,6 +100,8 @@ describe("agregat postingan", () => {
 
 describe("postTitle", () => {
   test("ringkasan apa adanya", () => expect(postTitle(post("A", { summary: "Halo" }))).toEqual({ text: "Halo", muted: false }));
+  test("penanda format WhatsApp dibuang", () =>
+    expect(postTitle(post("A", { summary: "*Info* _pagi_" }))).toEqual({ text: "Info pagi", muted: false }));
   test("jenis diketahui tanpa teks", () =>
     expect(postTitle(post("A", { mediaType: "image" }))).toEqual({ text: "Foto tanpa keterangan", muted: true }));
   test("tanpa isi: jenis dari WhatsApp + waktu kirim, supaya baris bisa dibedakan", () => {

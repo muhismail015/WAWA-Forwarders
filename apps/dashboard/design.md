@@ -996,3 +996,86 @@ Permintaan pemilik:
 - Keluar selalu lewat popup konfirmasi `components/LogoutDialog.tsx` (menu profil dan halaman Akun, mode akun maupun preview). Memakai `<dialog>` native: fokus terkunci, Escape dan klik latar membatalkan. Muncul dengan animasi `dialog-pop` (naik dan membesar sedikit dengan pantulan halus, latar memudar), mati saat reduced motion.
 - Mode preview: email contoh memakai `@example.com`, bukan domain yayasan. `useAllowedDomain()` memberi `example.com` di preview, dipakai di Whitelist (akhiran input dan validasi) dan Akun.
 - Login: tombol "Preview Dashboard" langsung di bawah "Masuk dengan Google", teks pengantar dihapus.
+
+## 18. P28: Pesan suara hanya dari file, halaman selebar layar, pratinjau HP lebih kecil (2026-12-22, diminta langsung)
+
+- Pesan suara: tab "Dari URL" dihilangkan, hanya upload file. Jadwal suara lama yang memakai link tetap tampil sebagai media tersimpan; saat disimpan ulang link-nya disalin ke server lewat `/api/upload/url` seperti sebelumnya.
+- Semua halaman dashboard (dan preview) memakai lebar penuh: `max-w-7xl mx-auto` di `DashboardShell` dihapus, begitu juga batas `max-w-3xl` (Akun) dan `max-w-4xl` (Whitelist). Jarak tepi tetap 16/24/32px (`px-4 sm:px-6 lg:px-8`).
+- Pratinjau HP: kolom 13rem (dari 15rem), layar `h-96` (dari `h-120`), teks gelembung 12px, lebar gelembung media/suara/polling `w-44`.
+
+## 19. P29: Toolbar format teks WhatsApp, OG image, dan SEO (2026-12-22, diminta langsung)
+
+**Toolbar format.** Dipilih toolbar di atas kotak teks (bukan editor WYSIWYG): yang tersimpan dan dikirim tetap teks dengan penanda WhatsApp, jadi tidak ada konversi yang bisa salah dan jadwal lama tetap bisa diedit.
+
+- `components/schedule/WaFormatToolbar.tsx`: Tebal `*`, Miring `_`, Coret `~`, Monospace ```` ``` ````, Daftar simbol `- `, Daftar nomor `1. `, Kutipan `> `. Pintasan Ctrl/Cmd+B dan Ctrl/Cmd+I. Klik lagi melepas format. Perubahan lewat `execCommand("insertText")` agar Ctrl+Z tetap jalan.
+- `lib/waEditor.ts` (fungsi murni + tes): spasi di tepi pilihan tidak ikut dibungkus, pilihan banyak baris dibungkus per baris (penanda WhatsApp tidak melewati baris), jenis daftar lain diganti bukan ditumpuk.
+- `lib/waFormat.ts`: tambah kode sebaris `` `x` `` dan `parseWaBlocks` (daftar simbol, nomor, kutipan). Pratinjau HP menampilkan titik/nomor dengan indentasi menggantung dan garis kutipan.
+
+**OG image dan SEO.**
+
+- `app/opengraph-image.png` (1200x630, gaya hero login) + `opengraph-image.alt.txt`, `app/apple-icon.png` (180px). Sumber HTML-nya dirender dengan Chrome headless (tidak disimpan di repo).
+- `lib/site.ts`: nama, tagline, deskripsi, `pageMeta()` (canonical, openGraph, twitter) dan `privateMeta()` (noindex). Root layout: `metadataBase`, template judul `%s · WAWA Scheduler`, `viewport.themeColor` terang/gelap.
+- Judul tab per halaman: layout.tsx tipis di tiap segmen dashboard (noindex), metadata di file re-export `/preview/*` (boleh diindeks, canonical masing-masing). `/login` punya metadata sendiri.
+- `robots.ts`, `sitemap.ts` (`/login`, `/preview`), `manifest.ts`.
+- Env baru (dibaca saat build): `NEXT_PUBLIC_SITE_URL` dari GitHub Environment variables, `NEXT_PUBLIC_ALLOW_INDEXING` diisi CI (`true` hanya di `main`). Staging dan lokal selalu noindex dan robots menutup semua.
+
+## 20. P30: Kelola koneksi WhatsApp dari web (2026-12-22, disetujui, diterapkan; keluarkan bot boleh dari web di semua environment)
+
+### Masalah
+
+Login nomor bot sekarang hanya lewat log server: QR dicetak `qrcode-terminal` di `apps/gateway/src/whatsapp/event.ts`, atau kode pairing dari env `WA_PAIRING_NUMBER` yang baru muncul setelah restart (`whatsapp/pairing.ts`). Kalau sesi dicabut (401 loggedOut), gateway berhenti dengan pesan "hapus database session untuk scan ulang", jadi harus masuk server dan menghapus tabel sesi secara manual. Dashboard tidak tahu apa-apa soal koneksi selain teks "Penjadwal aktif".
+
+### Usulan
+
+Halaman baru **Pengaturan > Koneksi WhatsApp** (`/dashboard/whatsapp`), khusus Super Admin. Empat keadaan:
+
+```
+TERHUBUNG                                   BELUM TERTAUT
+┌───────────────────────────────────────┐   ┌───────────────────────────────────────┐
+│ ● Terhubung                           │   │ Tautkan nomor bot                     │
+│ +62 896-xxxx-4789 · Bot WAWA (staging)│   │ [ Scan QR ] [ Kode pairing ]          │
+│ Tersambung sejak 22 Des, 03.10        │   │ ┌─────────┐ 1. Buka WhatsApp di HP bot│
+│ Putus terakhir: 21 Des, 23.02         │   │ │  QR     │ 2. Perangkat tertaut      │
+│   (428 connectionClosed, pulih)       │   │ │ (segar  │ 3. Tautkan perangkat      │
+│                                       │   │ │  ~20 dtk)│ 4. Arahkan kamera ke QR  │
+│ [Sambungkan ulang]   [Keluarkan bot]  │   │ └─────────┘                           │
+└───────────────────────────────────────┘   │ Tab pairing: nomor (terisi dari env)  │
+                                            │ → kode ABCD-EFGH + langkah di HP      │
+MENYAMBUNG / TERPUTUS                       └───────────────────────────────────────┘
+spinner + alasan terakhir + "jadwal ditahan  GATEWAY TIDAK BISA DIHUBUNGI
+dan dicoba lagi otomatis". 440: peringatan   banner error + tombol Coba lagi
+"sesi dibuka di server lain".
+```
+
+- Status diperbarui tiap 2 detik selama halaman terbuka (polling, tanpa SSE baru). QR dari Baileys berganti sekitar 20 detik sekali dan ikut berganti di layar.
+- Kode pairing disediakan karena admin sering membuka dashboard di HP yang sama dengan nomor bot, sehingga QR tidak bisa di-scan.
+- "Keluarkan bot" memakai popup konfirmasi bergaya LogoutDialog yang meminta mengetik 4 digit terakhir nomor. Sesudahnya sesi dihapus dan halaman langsung pindah ke "Belum tertaut".
+- Badge di sidebar: titik "Penjadwal aktif" berubah jadi "WhatsApp terputus" (merah) bila gateway tidak terhubung. Ini berlaku untuk semua user, karena memengaruhi kiriman jadwal.
+- Mode preview: halaman yang sama dengan data contoh (terhubung, dan tombol simulasi QR).
+
+### Perubahan per service
+
+**Gateway** (`apps/gateway`, semua di bawah `/api` yang sudah butuh `GATEWAY_API_TOKEN`):
+- `GET /api/session`: `{ state: "open"|"connecting"|"qr"|"closed", waUser, name, lastConnectedAt, lastDisconnect, qr?, pairing? }`. QR mentah disimpan di memori dari event `connection.update`, tidak dicetak ke log lagi selain mode CLI lama.
+- `POST /api/session/pairing { number }`: memanggil `sock.requestPairingCode`, membalas kode.
+- `POST /api/session/restart`: menutup socket dan memakai jalur `restart` yang sudah ada.
+- `POST /api/session/logout`: `sock.logout()`, hapus tabel `wa_creds`/`wa_keys` (whitelist dan riwayat pesan tidak disentuh), lalu start ulang untuk mendapat QR baru.
+- 401 loggedOut dari server WhatsApp: sesi dibersihkan otomatis dan gateway kembali ke mode QR, tidak berhenti lagi.
+- **Penjaga nomor** (sejalan dengan sendGuard): env baru `WA_EXPECTED_NUMBER`. Kalau diisi dan nomor yang tertaut berbeda, gateway langsung logout dan statusnya "nomor tidak sesuai". Staging diisi nomor DEV, jadi nomor lain tidak bisa tertaut ke gateway staging lewat web.
+
+**API** (`apps/api`): `GET /api/wa/session`, `POST /api/wa/session/{pairing,restart,logout}`. Semuanya butuh token Firebase dan Super Admin (kecuali `GET` ringkas tanpa QR untuk badge sidebar), lalu diteruskan ke gateway dengan `GATEWAY_API_TOKEN`. QR tidak pernah dicatat di log.
+
+**Dashboard**: halaman di atas, menu baru di sidebar (Super Admin), dependency `qrcode` untuk menggambar QR di browser (SVG).
+
+### Dampak dan risiko
+
+- QR atau kode pairing yang bocor bisa dipakai menautkan nomor lain ke gateway. Karena itu halaman dibatasi Super Admin, QR hanya ada di memori gateway, dan `WA_EXPECTED_NUMBER` menolak nomor yang salah.
+- Logout dari web adalah aksi destruktif: bot berhenti kirim sampai ditautkan ulang. Dilindungi konfirmasi ketik digit.
+- Tidak mengubah sendGuard dan aturan 1 instance per environment. Tombol restart hanya menyambung ulang socket di proses yang sama.
+- Mode CLI (QR di log, `WA_PAIRING_NUMBER`) tetap jalan sebagai cadangan.
+
+### Catatan penerapan
+
+- Gateway: `whatsapp/session.ts` (status di memori + penjaga nomor), `whatsapp/lifecycle.ts` (satu pintu restart: permintaan berdekatan digabung jadi satu, event dari socket lama diabaikan), `whatsapp/sessionControl.ts` (logout + hapus sesi), `api/routes/session.router.ts`. Endpoint sesi ditolak (503) bila `GATEWAY_API_TOKEN` kosong. `auth.ts` mendapat `clearAuthState()` yang hanya menghapus `wa_creds` dan `wa_keys`.
+- API: `routes/wa.routes.ts`, `controllers/wa.controller.ts`, `lib/waSession.ts`. Log mencatat siapa yang meminta pairing, sambung ulang, dan logout, tanpa QR atau kode.
+- Dashboard: `app/dashboard/whatsapp/page.tsx` (+ `/preview/whatsapp`), `components/whatsapp/{QrCode,LogoutBotDialog}.tsx`, `lib/waSession.ts`. Sidebar mengecek `/api/wa/status` tiap 30 detik saat tab terlihat. Mode preview punya simulasi sendiri (`lib/demo/waSession.ts`) dengan tombol "Simulasikan scan (preview)".

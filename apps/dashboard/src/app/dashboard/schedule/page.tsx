@@ -34,6 +34,7 @@ import {
 import { PostTypePicker } from "@/components/schedule/PostTypePicker";
 import { ScheduleAgenda } from "@/components/schedule/ScheduleAgenda";
 import { PollFields, emptyPoll } from "@/components/schedule/PollFields";
+import { WaFormatToolbar, handleFormatShortcut } from "@/components/schedule/WaFormatToolbar";
 
 type FileMediaType = "image" | "video" | "audio";
 const isFileMedia = (type: MediaType): type is FileMediaType =>
@@ -124,6 +125,7 @@ export default function SchedulePage() {
   const [now, setNow] = useState(() => Date.now());
   const formRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const captionRef = useRef<HTMLTextAreaElement>(null);
 
   // Form States
   const [channelJid, setChannelJid] = useState(channels[0]?.channel_jid ?? "");
@@ -437,10 +439,14 @@ export default function SchedulePage() {
   };
 
   // Media yang sudah ada di R2 (saat edit), ditampilkan sebagai preview
-  const storedMediaUrl = mediaKey && mediaUrl ? mediaUrl : null;
+  // Pesan suara hanya dari file (tanpa tab "Dari URL"). Jadwal suara lama yang memakai link
+  // tetap ditampilkan sebagai media tersimpan; link-nya disalin ke server saat disimpan ulang.
+  const urlAllowed = mediaType !== "audio";
+  const mediaSource = urlAllowed ? uploadSource : "file";
+  const storedMediaUrl = mediaUrl && (mediaKey || !urlAllowed) ? mediaUrl : null;
   const previewUrl = filePreviewUrl || storedMediaUrl;
   // Pratinjau HP juga menampilkan URL yang baru diketik (mode "Dari URL"), asal berbentuk link http(s)
-  const typedUrl = uploadSource === "url" && /^https?:\/\/\S+$/.test(mediaUrl.trim()) ? mediaUrl.trim() : null;
+  const typedUrl = mediaSource === "url" && /^https?:\/\/\S+$/.test(mediaUrl.trim()) ? mediaUrl.trim() : null;
   const phoneMediaUrl = isFileMedia(mediaType) ? (previewUrl ?? typedUrl) : null;
   const scheduledTs = scheduledDate ? new Date(scheduledDate).getTime() : null;
   const relativeHint =
@@ -497,7 +503,7 @@ export default function SchedulePage() {
           {/* Lebar form >= 36rem: isian kiri, pratinjau HP kanan menempel saat scroll.
               Lebih sempit: pratinjau di bawah isian, sebelum tombol simpan (design.md §16 / P26). */}
           <form onSubmit={handleSubmit} className="@container">
-          <div className="grid grid-cols-1 gap-5 @xl:grid-cols-[minmax(0,1fr)_15rem] @xl:items-start @xl:gap-x-6">
+          <div className="grid grid-cols-1 gap-5 @xl:grid-cols-[minmax(0,1fr)_13rem] @xl:items-start @xl:gap-x-6">
           <div className="@container min-w-0 space-y-5">
             <PostTypePicker value={mediaType} onChange={changeMediaType} />
 
@@ -636,6 +642,7 @@ export default function SchedulePage() {
                   </div>
                 ) : (
                   <>
+                    {urlAllowed && (
                     <div
                       role="tablist"
                       className="flex items-center gap-4 border-b border-line"
@@ -665,8 +672,9 @@ export default function SchedulePage() {
                         </button>
                       ))}
                     </div>
+                    )}
 
-                    {uploadSource === "file" ? (
+                    {mediaSource === "file" ? (
                       <label
                         key="file-source"
                         onDragOver={(e) => {
@@ -761,11 +769,14 @@ export default function SchedulePage() {
                   {hasCaption && ` / ${CAPTION_LIMIT}`}
                 </span>
               </div>
+              <WaFormatToolbar textareaRef={captionRef} controls="caption" />
               <textarea
+                ref={captionRef}
                 id="caption"
                 rows={5}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
+                onKeyDown={handleFormatShortcut}
                 placeholder={
                   mediaType === "audio"
                     ? "Dikirim sebagai pesan terpisah tepat sebelum pesan suara."
@@ -773,7 +784,7 @@ export default function SchedulePage() {
                       ? "Tulis pesan untuk saluran. Link (misalnya lagu YouTube/Spotify) otomatis tampil dengan pratinjau."
                       : "Tulis pesan yang akan dikirim ke saluran..."
                 }
-                className={inputClass}
+                className={`${inputClass} rounded-t-none`}
                 required={mediaType === "none"}
               />
               {captionTooLong && (

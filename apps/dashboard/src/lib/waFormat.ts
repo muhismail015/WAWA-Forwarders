@@ -1,5 +1,6 @@
 // Format teks WhatsApp untuk pratinjau saluran (design.md §16 / P26):
-// *tebal*, _miring_, ~coret~, ```monospace```, dan link http(s) yang bisa diklik.
+// *tebal*, _miring_, ~coret~, ```monospace```, `kode`, link http(s) yang bisa diklik,
+// serta baris daftar "- "/"* ", "1. " dan kutipan "> " (parseWaBlocks, design.md §19 / P29).
 // Penanda hanya berlaku di batas kata, sama seperti WhatsApp: "2*3*4" tidak jadi tebal.
 
 export type WaNode =
@@ -10,6 +11,7 @@ export type WaNode =
 
 const MARKERS: { mark: string; type: "b" | "i" | "s" | "code" }[] = [
   { mark: "```", type: "code" },
+  { mark: "`", type: "code" },
   { mark: "*", type: "b" },
   { mark: "_", type: "i" },
   { mark: "~", type: "s" },
@@ -68,4 +70,67 @@ export function parseWa(text: string): WaNode[] {
   }
   flush();
   return out;
+}
+
+export type WaBlock =
+  | { type: "text"; nodes: WaNode[] }
+  | { type: "ul"; items: WaNode[][] }
+  | { type: "ol"; items: { n: string; nodes: WaNode[] }[] }
+  | { type: "quote"; lines: WaNode[][] };
+
+const BULLET_RE = /^[-*] (.*)$/;
+const NUMBER_RE = /^(\d+)\. (.*)$/;
+const QUOTE_RE = /^> ?(.*)$/;
+
+// Kelompokkan baris berurutan dengan jenis sama; baris biasa (termasuk kosong) tetap satu blok teks
+export function parseWaBlocks(text: string): WaBlock[] {
+  const blocks: WaBlock[] = [];
+  let plain: string[] = [];
+  const flushPlain = () => {
+    if (plain.length) blocks.push({ type: "text", nodes: parseWa(plain.join("\n")) });
+    plain = [];
+  };
+
+  for (const line of text.split("\n")) {
+    const bullet = BULLET_RE.exec(line);
+    const number = NUMBER_RE.exec(line);
+    const quote = line.startsWith(">") ? QUOTE_RE.exec(line) : null;
+    if (!bullet && !number && !quote) {
+      plain.push(line);
+      continue;
+    }
+    flushPlain();
+    const last = blocks[blocks.length - 1];
+    if (bullet) {
+      const nodes = parseWa(bullet[1]);
+      if (last?.type === "ul") last.items.push(nodes);
+      else blocks.push({ type: "ul", items: [nodes] });
+    } else if (number) {
+      const item = { n: number[1], nodes: parseWa(number[2]) };
+      if (last?.type === "ol") last.items.push(item);
+      else blocks.push({ type: "ol", items: [item] });
+    } else if (quote) {
+      const nodes = parseWa(quote[1]);
+      if (last?.type === "quote") last.lines.push(nodes);
+      else blocks.push({ type: "quote", lines: [nodes] });
+    }
+  }
+  flushPlain();
+  return blocks;
+}
+
+const nodesToText = (nodes: WaNode[]): string =>
+  nodes
+    .map((n) => (typeof n === "string" ? n : n.type === "code" ? n.text : n.type === "link" ? n.href : nodesToText(n.children)))
+    .join("");
+
+// Teks polos untuk daftar dan ringkasan: penanda format dan awalan daftar/kutipan dibuang
+export function stripWa(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      const body = BULLET_RE.exec(line)?.[1] ?? NUMBER_RE.exec(line)?.[2] ?? (line.startsWith(">") ? QUOTE_RE.exec(line)?.[1] : undefined) ?? line;
+      return nodesToText(parseWa(body));
+    })
+    .join("\n");
 }
