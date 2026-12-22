@@ -4,6 +4,7 @@ import { CONFIG } from "../config/index.js";
 import { createMessageRouter } from "./routes/message.router.js";
 import { createNewsletterRouter } from "./routes/newsletter.router.js";
 import { webhookEduwisata } from "./routes/webhook.router.js";
+import { createSessionRouter } from "./routes/session.router.js";
 import { requireGatewayToken } from "./auth.js";
 
 // Tipe penampung instance socket agar tidak error
@@ -82,6 +83,7 @@ export function startApiServer() {
 
   // Eduwisata webhook route
   app.use("/api/webhook", webhookEduwisata(getSock));
+  app.use("/api/session", createSessionRouter());
 
   const PORT = CONFIG.PORT;
   app.listen(PORT, () => {

@@ -129,3 +129,13 @@ export function useSQLiteAuthState(): {
     },
   };
 }
+
+// Hapus sesi WhatsApp (kredensial + kunci Signal). Whitelist dan riwayat pesan tidak disentuh.
+// Dipakai saat logout dari dashboard, sesi dicabut dari HP (401), atau nomor tidak sesuai.
+export function clearAuthState() {
+  db.transaction(() => {
+    db.prepare("DELETE FROM wa_creds").run();
+    db.prepare("DELETE FROM wa_keys").run();
+  })();
+  console.log("🧹 Sesi WhatsApp dihapus dari database. Menunggu tautan baru (QR / kode pairing).");
+}

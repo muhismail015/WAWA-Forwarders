@@ -1,3 +1,5 @@
+import { session } from "./session.js";
+
 // Login WhatsApp dengan kode pairing (tanpa scan QR), cocok untuk server/Dokploy.
 // Aktif kalau env WA_PAIRING_NUMBER diisi dan sesi belum terdaftar.
 
@@ -20,6 +22,7 @@ export async function maybeRequestPairingCode(sock: any): Promise<boolean> {
 
   try {
     const code: string = await sock.requestPairingCode(number);
+    session.setPairing(number, code);
     const pretty = code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
     console.log("==================================================");
     console.log(`🔑 KODE PAIRING untuk ${number}: ${pretty}`);

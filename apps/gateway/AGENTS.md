@@ -68,7 +68,7 @@ src/
     firebase.ts           # init Firestore dari FIREBASE_WEB_*
     r2.ts                 # kosong (placeholder)
   database/
-    sqlite.ts             # buka data/session.db + CREATE TABLE IF NOT EXISTS
+    sqlite.ts             # buka <DATA_DIR>/session.db (DB_PATH) + CREATE TABLE IF NOT EXISTS
     messages.ts           # CRUD wa_messages (mapping pesan terusan -> pengirim asli)
     whitelist.ts          # CRUD wa_whitelist
     migrate.ts            # skrip migrasi manual (isinya dikomentari)
@@ -134,9 +134,9 @@ data/session.db           # SQLite runtime (gitignored)
 - **Versi WA Web.** [src/whatsapp/client.ts](src/whatsapp/client.ts) mengambil versi terbaru lewat `fetchLatestWaWebVersion()`. Jangan dihapus: versi bawaan Baileys cepat usang dan server menolaknya dengan error `405 Connection Failure` sebelum QR muncul.
 - **Socket vs API server.** Express hanya `listen` sekali. Setiap reconnect cukup mengganti socket aktif lewat `startApiServer(sock)`, lalu controller mengambilnya via `getSock()`. Jangan menyimpan referensi `sock` lama di router/controller.
 - **Format whitelist = nomor saja** (`62812345678`, tanpa `@s.whatsapp.net`), dicocokkan dengan `msg.key.participantAlt`. Mention berupa LID di-resolve via `sock.signalRepository.lidMapping.getPNForLID`. Data lama berformat JID dinormalisasi otomatis di `sqlite.ts`.
-- **Logged out.** Kalau koneksi tertutup dengan `loggedOut`, bot tidak reconnect. Kosongkan tabel `wa_creds`/`wa_keys` (atau hapus `data/session.db`) lalu scan QR ulang. Menghapus DB juga ikut menghapus `wa_messages` dan whitelist.
+- **Logged out.** Kalau koneksi tertutup dengan `loggedOut` (401), gateway menghapus tabel `wa_creds`/`wa_keys` saja ([src/auth.ts](src/auth.ts) `clearAuthState`) lalu restart ke mode QR. Login ulang lewat dashboard (Koneksi WhatsApp) atau QR/kode pairing di log. Whitelist dan `wa_messages` tetap. Jangan menghapus `session.db` kecuali memang ingin mengosongkan whitelist juga.
 - `event.ts` me-log seluruh payload pesan masuk (`JSON.stringify(msg)`), jadi log berisi data pribadi.
-- Endpoint `POST /api/messages/send` dan `/api/webhook/sheets` **tanpa autentikasi**.
+- Semua `/api/*` butuh `Authorization: Bearer <GATEWAY_API_TOKEN>` kalau token diisi (kosong = tanpa autentikasi, hanya untuk transisi). `/api/session*` selalu ditolak (503) kalau token kosong.
 
 ## Git
 

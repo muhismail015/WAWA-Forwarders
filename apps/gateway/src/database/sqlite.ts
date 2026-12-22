@@ -7,7 +7,9 @@ import type { Database as BetterSqlite3Database } from "better-sqlite3";
 const DATA_DIR = process.env.DATA_DIR || "data";
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-const db: BetterSqlite3Database = new Database(path.join(DATA_DIR, "session.db"));
+export const DB_PATH = path.join(DATA_DIR, "session.db");
+
+const db: BetterSqlite3Database = new Database(DB_PATH);
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS wa_creds (

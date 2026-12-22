@@ -12,6 +12,10 @@ import { summarizeMessage } from "./logSummary.js";
 import { CONFIG } from "../config/index.js";
 import { isProduction } from "./sendGuard.js";
 import { maybeRequestPairingCode, normalizePairingNumber } from "./pairing.js";
+import { expectedNumberMismatch, session } from "./session.js";
+import { isLatestSocket, restarts } from "./lifecycle.js";
+import { clearAuthState } from "../auth.js";
+import { logoutAndReset } from "./sessionControl.js";
 
 // Khusus non-production: bantu mengisi DEV_ALLOWED_JIDS dengan menampilkan grup yang diikuti nomor ini.
 async function logDevJidHints(sock: any) {
@@ -66,8 +70,11 @@ export function registerEvents(sock: any) {
       // console.dir(update, { depth: null });
 
       const { connection, lastDisconnect, qr } = update;
+      // Socket lama yang sudah diganti restart: abaikan supaya status dan restart tidak dobel
+      if (!isLatestSocket(sock)) return;
 
       if (qr) {
+        session.setQr(qr);
         if (normalizePairingNumber(process.env.WA_PAIRING_NUMBER)) {
           // Mode kode pairing (WA_PAIRING_NUMBER diisi): QR tidak dicetak.
           maybeRequestPairingCode(sock);
@@ -83,6 +90,19 @@ export function registerEvents(sock: any) {
 
       if (connection === "open") {
         console.log(`✅ CONNECTED sebagai ${sock.user?.id ?? "-"}`);
+        // Penjaga nomor (WA_EXPECTED_NUMBER): nomor lain yang tertaut langsung dikeluarkan
+        const mismatch = expectedNumberMismatch(sock.user?.id, process.env.WA_EXPECTED_NUMBER);
+        if (mismatch) {
+          console.warn(
+            `🛑 Nomor ${mismatch.actual} bukan nomor bot (${mismatch.expected}, WA_EXPECTED_NUMBER). Sesi dikeluarkan.`,
+          );
+          void logoutAndReset(
+            sock,
+            `Nomor ${mismatch.actual} bukan nomor bot yang diizinkan. Tautkan nomor ${mismatch.expected}.`,
+          );
+          return;
+        }
+        session.open({ id: sock.user?.id ?? "", name: sock.user?.name ?? sock.user?.verifiedName ?? null });
         setActiveSock(sock);
         if (!isProduction(process.env.APP_ENV)) logDevJidHints(sock);
         checkAndSendEduwisata(sock);
@@ -113,6 +133,7 @@ export function registerEvents(sock: any) {
           "⚠️ Selama terputus, kiriman jadwal dibalas 503 dan akan di-retry oleh API.",
         );
         markDisconnected(sock, reason);
+        session.closed(typeof statusCode === "number" ? statusCode : null, reason);
 
         if (statusCode === DisconnectReason.connectionReplaced) {
           console.log(
@@ -122,13 +143,13 @@ export function registerEvents(sock: any) {
 
         if (shouldReconnect(statusCode)) {
           console.log("🔌 Mencoba menyambung kembali dalam 5 detik...");
-          setTimeout(() => {
-            process.emit("restart"); // Memicu listener di main.ts
-          }, 5000);
+          restarts.schedule(5000); // Memicu listener "restart" di main.ts, satu kali saja
         } else if (statusCode === DisconnectReason.loggedOut) {
-          console.log(
-            "🚫 Terkeluar (Logged Out). Silakan hapus database session untuk scan ulang.",
-          );
+          // Sesi dicabut (dari HP, atau logout dari dashboard): hapus sesi lokal dan kembali ke mode tautkan
+          console.log("🚫 Terkeluar (Logged Out). Sesi dihapus, menyiapkan QR / kode pairing baru.");
+          if (!session.snapshot().notice) session.loggedOut("Perangkat dikeluarkan dari WhatsApp. Tautkan ulang nomor bot.");
+          clearAuthState();
+          restarts.schedule(1000);
         }
       }
     },
