@@ -54,7 +54,7 @@ Create Service → Application → nama `wa-gateway-staging`.
 | Advanced → Volumes | **Volume Mount**: name `wa-gateway-staging-data`, mount path **`/data`** |
 | Advanced → Swarm → Mode | `{"Replicated": {"Replicas": 1}}` |
 | Advanced → Swarm → Update Config | `{"Parallelism": 1, "Order": "stop-first", "FailureAction": "rollback"}` |
-| Domains | **jangan dipasang**. Endpoint gateway tanpa autentikasi; api memanggilnya lewat jaringan internal Dokploy. |
+| Domains | **jangan dipasang** di staging. Tidak ada pemanggil dari luar; api memanggil gateway lewat jaringan internal Dokploy. Gateway sebaiknya tidak terbuka ke internet kecuali untuk webhook eduwisata di production (lihat bagian Production). |
 
 Salin **Application ID** dari URL halaman service (`.../services/application/<ID>`) → repository secret `DOKPLOY_GATEWAY_STAGING_APP_ID`.
 Salin juga **App Name** internal, yaitu teks kecil di bawah judul service (mis. `wawaforwarders-wagatewaystaging-xxxxxx`). Ini hostname gateway di jaringan internal Dokploy, dipakai api sebagai `BAILEYS_API_URL`.
@@ -126,7 +126,7 @@ Push image ke GHCR memakai `GITHUB_TOKEN` bawaan, jadi tidak perlu secret tambah
 ## Production (nanti)
 
 - Service `wa-gateway-prod` dan `wa-api-prod` dibuat seperti staging, dengan image **`:latest`**, `APP_ENV=production`, JID prod, tanpa `DEV_ALLOWED_JIDS`, `SCHEDULE_COLLECTION=schedules`, volume `wa-gateway-prod-data`. Application ID → `DOKPLOY_GATEWAY_PROD_APP_ID` / `DOKPLOY_API_PROD_APP_ID`.
-- Gateway prod butuh domain hanya kalau webhook Google Sheets (`POST /api/webhook/sheets`, eduwisata) dipakai. Semua `/api/*` gateway butuh `Authorization: Bearer <GATEWAY_API_TOKEN>`, jadi Apps Script webhook harus ikut mengirim header itu (`UrlFetchApp.fetch(url, { method: "post", headers: { Authorization: "Bearer " + TOKEN } })`).
+- Gateway prod butuh domain hanya untuk webhook Google Sheets (`POST /api/webhook/sheets`, eduwisata), yang dipanggil Apps Script dari luar. Buka **path itu saja**: Domains di `wa-gateway-prod` → Host `wawa-wa-bot.mismail.my.id`, **Path `/api/webhook`**, Strip Path OFF, port 3000, HTTPS mengikuti pengaturan domain `wa-api-staging` (lewat Cloudflare Tunnel: HTTPS di Dokploy OFF, TLS ditangani Cloudflare). Path lain (`/api/messages`, `/api/session`, dst.) tidak di-route ke internet. Endpoint webhook tetap butuh `Authorization: Bearer <GATEWAY_API_TOKEN>`; Apps Script menyimpan token di Properti Skrip `GATEWAY_TOKEN` dan mengirimnya sebagai header. Jangan pakai quick tunnel `trycloudflare.com`: alamatnya berganti setiap restart.
 - **Checklist sebelum production / sebelum repo public** (ditunda, jangan lupa):
   - Rotasi key service account Google Sheets lalu hapus file JSON lama dari riwayat git (lihat [SECURITY-ROTATION.md](SECURITY-ROTATION.md)).
   - `GATEWAY_API_TOKEN` prod berbeda dari staging, diisi di `wa-gateway-prod` dan `wa-api-prod`.
