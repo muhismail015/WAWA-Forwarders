@@ -1,5 +1,211 @@
 @import "tailwindcss";
 
+/* Mode gelap: kelas .dark di <html>, dipasang skrip <head> (src/lib/theme.ts). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Token warna semantik. Nilai: apps/dashboard/design.md §7.B (kontras teks ≥ 4.5:1). */
+/* "only light": dashboard punya mode gelap sendiri, jadi browser yang memaksa tema gelap
+   (Chrome/Edge Auto Dark Mode, Samsung Internet, Opera) tidak boleh menggelapkan mode terang.
+   Tanpa "only", Chrome menimpa warna halaman dengan abu-abu gelapnya sendiri. */
+:root {
+  color-scheme: only light;
+  --page: #f8fafc;
+  --surface: #ffffff;
+  --surface-muted: #f1f5f9;
+  --fg: #0f172a;
+  --fg-soft: #334155;
+  --muted: #5b6676;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --accent: #047857;
+  --accent-hover: #065f46;
+  --on-accent: #ffffff;
+  --accent-fg: #047857;
+  /* Warna deret grafik statistik (design.md §13). Dicek validator dataviz: L, chroma, kontras ≥ 3:1. */
+  --chart-series: #047857;
+}
+
+.dark {
+  color-scheme: dark;
+  --page: #0b1120;
+  --surface: #111827;
+  --surface-muted: #1e293b;
+  --fg: #f1f5f9;
+  --fg-soft: #cbd5e1;
+  --muted: #94a3b8;
+  --line: #1e293b;
+  --line-strong: #334155;
+  --accent: #34d399;
+  --accent-hover: #6ee7b7;
+  --on-accent: #022c22;
+  --accent-fg: #34d399;
+  /* #34d399 terlalu terang untuk tanda grafik di permukaan gelap (L 0.77); emerald-500 lolos */
+  --chart-series: #10b981;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-fg: var(--fg);
+  --color-fg-soft: var(--fg-soft);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-chart-series: var(--chart-series);
+}
+
 button:hover {
   cursor: pointer;
+}
+
+/* Sidebar desktop yang bisa diciutkan (html[data-sidebar="collapsed"], lihat dashboard/layout.tsx). */
+@media (min-width: 48rem) {
+  .sidebar {
+    transition: width 200ms ease-out;
+  }
+  .sidebar-label {
+    transition: opacity 150ms ease-out;
+  }
+  html[data-sidebar="collapsed"] .sidebar {
+    width: 4.5rem;
+  }
+  html[data-sidebar="collapsed"] .sidebar-label {
+    opacity: 0;
+    width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  html[data-sidebar="collapsed"] .sidebar-expanded-only {
+    display: none;
+  }
+  html:not([data-sidebar="collapsed"]) .sidebar-collapsed-only {
+    display: none;
+  }
+  /* Ikon tepat di tengah kolom 72 px (sejajar logo dan titik status). */
+  html[data-sidebar="collapsed"] .sidebar-link {
+    justify-content: center;
+    column-gap: 0;
+    padding-inline: 0;
+  }
+  /* Tooltip keluar dari lebar sidebar tanpa dipotong nav yang bisa di-scroll:
+     position fixed + transform di .sidebar membuat .sidebar jadi acuan posisinya,
+     jadi left 100% = tepi kanan sidebar, dan top mengikuti posisi barisnya. */
+  html[data-sidebar="collapsed"] .sidebar {
+    transform: translateX(0);
+  }
+  html[data-sidebar="collapsed"] .sidebar-tip {
+    position: fixed;
+    left: calc(100% + 0.5rem);
+    top: auto;
+    margin-left: 0;
+    translate: none;
+  }
+  html[data-sidebar="collapsed"] .sidebar-link:hover .sidebar-tip,
+  html[data-sidebar="collapsed"] .sidebar-link:focus-visible .sidebar-tip {
+    display: block;
+  }
+}
+
+@media (width < 48rem) {
+  .sidebar-collapsed-only {
+    display: none;
+  }
+}
+
+/* Gelembung melayang di hero login (src/components/HeroBubbles.tsx). Hanya transform. */
+@keyframes hero-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(var(--dx), var(--dy), 0);
+  }
+}
+.hero-bubble {
+  animation: hero-drift 24s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.hero-bubbles[data-paused] .hero-bubble {
+  animation-play-state: paused;
+}
+
+/* Sidebar diciutkan: klik di area kosong sidebar membukanya (dashboard/layout.tsx). */
+@media (min-width: 48rem) {
+  html[data-sidebar="collapsed"] .sidebar {
+    cursor: pointer;
+  }
+}
+
+/* Notifikasi react-toastify (design.md §17 / P27): warna mengikuti token tema, jadi ikut mode gelap. */
+:root {
+  --toast-error: #be123c;
+}
+.dark {
+  --toast-error: #fb7185;
+}
+.Toastify {
+  --toastify-color-light: var(--surface);
+  --toastify-text-color-light: var(--fg);
+  --toastify-color-success: var(--accent);
+  --toastify-color-error: var(--toast-error);
+  --toastify-icon-color-success: var(--accent);
+  --toastify-icon-color-error: var(--toast-error);
+  --toastify-color-progress-success: var(--accent);
+  --toastify-color-progress-error: var(--toast-error);
+  --toastify-font-family: inherit;
+  --toastify-toast-bd-radius: 0.75rem;
+}
+.Toastify__toast {
+  border: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+
+/* Popup konfirmasi (<dialog>): muncul membesar sedikit dengan pantulan halus, latar memudar. */
+@keyframes dialog-pop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes dialog-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.dialog-pop[open] {
+  animation: dialog-pop 260ms cubic-bezier(0.2, 0.9, 0.3, 1.25);
+}
+.dialog-pop[open]::backdrop {
+  background: rgb(15 23 42 / 0.55);
+  backdrop-filter: blur(2px);
+  animation: dialog-fade 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .sidebar-label {
+    transition: none;
+  }
+  .hero-bubble,
+  .dialog-pop[open],
+  .dialog-pop[open]::backdrop {
+    animation: none;
+  }
+  /* Toastify tidak memeriksa reduced motion. Animasi masuk/keluar dipersingkat (bukan dihapus),
+     karena library menunggu animationend untuk melepas toast. Progress bar tidak disentuh. */
+  [class*="Toastify__bounce-"] {
+    animation-duration: 1ms !important;
+  }
 }

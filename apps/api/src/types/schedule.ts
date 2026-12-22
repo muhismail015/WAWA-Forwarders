@@ -4,7 +4,14 @@ export type ScheduleStatus =
   | "posted"
   | "failed"
   | "cancelled";
-export type MediaType = "image" | "video" | "none";
+// "audio" = pesan suara (voice note)
+export type MediaType = "image" | "video" | "audio" | "poll" | "none";
+
+export interface PollInput {
+  question: string;
+  options: string[];
+  multiple: boolean;
+}
 
 export interface ScheduleDoc {
   id: string;
@@ -14,6 +21,7 @@ export interface ScheduleDoc {
   mediaType: MediaType;
   mediaUrl: string | null;
   mediaKey: string | null;
+  poll?: PollInput | null;
   scheduledAt: number;
   status: ScheduleStatus;
   errorMessage: string | null;
@@ -22,6 +30,8 @@ export interface ScheduleDoc {
   createdAt: number;
   updatedAt: number;
   createdBy: string | null;
+  createdByName?: string | null;
+  createdByPhoto?: string | null;
   processedBy?: string;
 }
 
@@ -32,6 +42,7 @@ export type CreateScheduleInput = Pick<
   | "mediaType"
   | "mediaUrl"
   | "mediaKey"
+  | "poll"
   | "scheduledAt"
   | "createdBy"
 >;

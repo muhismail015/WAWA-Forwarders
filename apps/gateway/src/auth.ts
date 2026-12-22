@@ -8,8 +8,11 @@ function loadCreds(): AuthenticationCreds {
     .get("default") as { data: string } | undefined;
 
   if (!row) {
+    console.log("NO CREDS IN DB");
     return initAuthCreds();
   }
+
+  console.log("CREDS FOUND");
 
   return JSON.parse(row.data, BufferJSON.reviver);
 }
@@ -56,6 +59,8 @@ export function useSQLiteAuthState(): {
 
       //   set: async (data) => {
       set: async (data: Parameters<AuthenticationState["keys"]["set"]>[0]) => {
+        // console.dir(data, { depth: null });
+
         const insert = db.prepare(`
           INSERT OR REPLACE INTO wa_keys
           (category, key_id, value)
@@ -70,13 +75,18 @@ export function useSQLiteAuthState(): {
 
         const trx = db.transaction(() => {
           for (const category of Object.keys(data)) {
+            // console.log("CATEGORY:", category);
+
             const entries = data[category as keyof typeof data];
 
             if (!entries) continue;
 
+            // console.log("TOTAL ENTRY:", Object.keys(entries).length);
+
             for (const id in entries) {
-              //   const value = entries[id];
               const value = entries[id as keyof typeof entries];
+
+              // console.log("SAVE:", category, id);
 
               if (value) {
                 insert.run(
@@ -92,6 +102,12 @@ export function useSQLiteAuthState(): {
         });
 
         trx();
+
+        // const total = db
+        //   .prepare("SELECT COUNT(*) as total FROM wa_keys")
+        //   .get() as { total: number };
+
+        // console.log("TOTAL KEY DI DB:", total.total);
       },
     },
   };
@@ -99,7 +115,27 @@ export function useSQLiteAuthState(): {
   return {
     state,
     saveCreds: async () => {
+      // console.log("SAVE CREDS");
+      // console.log(state.creds.registered);
+      // console.log(state.creds.me);
+
       persistCreds(state.creds);
+
+      // const total = db
+      //   .prepare("SELECT COUNT(*) as total FROM wa_keys")
+      //   .get() as { total: number };
+
+      // console.log("TOTAL KEY SETELAH SAVE:", total.total);
     },
   };
+}
+
+// Hapus sesi WhatsApp (kredensial + kunci Signal). Whitelist dan riwayat pesan tidak disentuh.
+// Dipakai saat logout dari dashboard, sesi dicabut dari HP (401), atau nomor tidak sesuai.
+export function clearAuthState() {
+  db.transaction(() => {
+    db.prepare("DELETE FROM wa_creds").run();
+    db.prepare("DELETE FROM wa_keys").run();
+  })();
+  console.log("🧹 Sesi WhatsApp dihapus dari database. Menunggu tautan baru (QR / kode pairing).");
 }

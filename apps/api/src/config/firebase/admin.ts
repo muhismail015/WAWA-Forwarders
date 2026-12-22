@@ -1,28 +1,16 @@
-import { initializeApp, cert, getApps } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { initializeApp, cert, getApps, getApp } from "firebase-admin/app";
+import { initializeFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
+import { resolveServiceAccount } from "./serviceAccount";
 
-const serviceAccount = {
-  projectId: process.env.FIREBASE_PROJECT_ID,
-  clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-  privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n"),
-};
+const serviceAccount = resolveServiceAccount(process.env);
 
-if (
-  !serviceAccount.projectId ||
-  !serviceAccount.clientEmail ||
-  !serviceAccount.privateKey
-) {
-  throw new Error(
-    "[firebase] Env FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY belum lengkap",
-  );
-}
+const app = getApps().length
+  ? getApp()
+  : initializeApp({ credential: cert(serviceAccount) });
 
-if (!getApps().length) {
-  initializeApp({
-    credential: cert(serviceAccount as any),
-  });
-}
-
-export const db = getFirestore();
-export const authAdmin = getAuth();
+// preferRest: query/transaksi lewat REST (HTTP/1.1), bukan gRPC. Di Bun + Docker Swarm,
+// channel gRPC yang lama terbuka bisa macet diam-diam: request menggantung tanpa error
+// sampai proxy memutusnya. API ini tidak memakai onSnapshot, jadi REST cukup untuk semua.
+export const db = initializeFirestore(app, { preferRest: true });
+export const authAdmin = getAuth(app);

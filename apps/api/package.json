@@ -1,10 +1,12 @@
 {
-  "name": "WAWA-Scheduler-API",
+  "name": "@wawa/api",
   "version": "1.1.0",
   "scripts": {
     "dev": "bun run --watch src/index.ts",
     "start": "bun run src/index.ts",
-    "build": "bun build src/index.ts --target bun --outdir dist"
+    "build": "bun build src/index.ts --target bun --outdir dist",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1096.0",
@@ -18,5 +20,6 @@
     "bun-types": "latest",
     "typescript": "^5.5.4"
   },
-  "module": "src/index.js"
+  "module": "src/index.js",
+  "private": true
 }

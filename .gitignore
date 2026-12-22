@@ -1,0 +1,32 @@
+# dependencies & build
+node_modules/
+dist/
+build/
+.next/
+.open-next/
+.wrangler/
+.vercel/
+*.tsbuildinfo
+
+# env & secrets — jangan pernah commit
+.env
+.env.*
+!.env.example
+.dev.vars*
+*.pem
+*-gsheet.json
+*service-account*.json
+
+# data runtime (sesi WA Baileys, SQLite)
+apps/gateway/data/
+*.db
+*.db-shm
+*.db-wal
+apps/gateway/auth_info*/
+
+# workspace eksekusi agent
+.superpowers/
+
+# misc
+.DS_Store
+*.log

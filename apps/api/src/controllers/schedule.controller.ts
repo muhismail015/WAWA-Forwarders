@@ -2,7 +2,15 @@ import { EventEmitter } from "events";
 import { hostname } from "os";
 import { db, authAdmin } from "../config/firebase/admin";
 import { deleteFromR2 } from "../storage/r2.js";
+import { gatewayHeaders } from "../config/gateway";
+import { recordChannelPosts } from "./stats.controller";
 import type { ScheduleDoc, CreateScheduleInput } from "../types/schedule";
+import {
+  canModifySchedule,
+  scheduleAuthor,
+  type ScheduleAuthor,
+} from "../lib/permissions";
+import { normalizePoll, validateScheduleContent } from "../lib/postContent";
 
 // 💡 EventEmitter tetap didefinisikan di sini
 export const scheduleEvents = new EventEmitter();
@@ -202,13 +210,14 @@ export const scheduleController = {
         try {
           const response = await fetch(BAILEYS_URL, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: gatewayHeaders(),
             body: JSON.stringify({
               scheduleId,
               channelJid: data.channelJid,
               text: data.text,
               mediaUrl: data.mediaUrl,
               mediaType: data.mediaType === "none" ? undefined : data.mediaType,
+              poll: data.mediaType === "poll" ? data.poll : undefined,
             }),
             signal: AbortSignal.timeout(BAILEYS_TIMEOUT_MS),
           });
@@ -238,6 +247,10 @@ export const scheduleController = {
             if (data.mediaKey) {
               await deleteFromR2(data.mediaKey).catch(() => {});
             }
+
+            await recordChannelPosts(scheduleId, data, result).catch((e) =>
+              console.error(`[Cron Scheduler] ⚠️ Gagal mencatat postingan ${scheduleId} untuk statistik: ${e?.message || e}`),
+            );
 
             scheduleEvents.emit("update", {
               type: "REFRESH_SCHEDULES",
@@ -351,23 +364,28 @@ export const scheduleController = {
   // -------------------------------------------------------------
   // CRUD HANDLERS
   // -------------------------------------------------------------
-  async createSchedule({ body, uid, set }: any) {
+  async createSchedule({ body, uid, email, name, picture, set }: any) {
     const input = body as CreateScheduleInput;
-    console.log("input:", input);
 
-    if (!input.channelJid || !input.text || !input.scheduledAt) {
+    if (!input.channelJid || !input.scheduledAt) {
       set.status = 400;
-      return { error: "channelJid, text, dan scheduledAt wajib diisi" };
+      return { error: "channelJid dan scheduledAt wajib diisi" };
+    }
+    const invalid = validateScheduleContent(input);
+    if (invalid) {
+      set.status = 400;
+      return { error: invalid };
     }
 
     const now = Date.now();
     const doc = {
       uid,
       channelJid: input.channelJid,
-      text: input.text,
+      text: input.text || "",
       mediaType: input.mediaType || "none",
-      mediaUrl: input.mediaUrl || null,
-      mediaKey: input.mediaKey || null,
+      mediaUrl: input.mediaType === "poll" ? null : input.mediaUrl || null,
+      mediaKey: input.mediaType === "poll" ? null : input.mediaKey || null,
+      poll: input.mediaType === "poll" && input.poll ? normalizePoll(input.poll) : null,
       scheduledAt: input.scheduledAt,
       status: "pending" as const,
       errorMessage: null,
@@ -375,7 +393,7 @@ export const scheduleController = {
       postedAt: null,
       createdAt: now,
       updatedAt: now,
-      createdBy: input.createdBy,
+      ...scheduleAuthor({ email, name, picture }),
     };
 
     const ref = await scheduleCollection().add(doc);
@@ -390,12 +408,9 @@ export const scheduleController = {
     return { id: ref.id, ...doc };
   },
 
-  async getAllSchedules({ uid, query }: any) {
-    let q: FirebaseFirestore.Query = scheduleCollection().where(
-      "uid",
-      "==",
-      uid,
-    );
+  // Jadwal seluruh tim (P19): semua staf melihat semua jadwal
+  async getAllSchedules({ query }: any) {
+    let q: FirebaseFirestore.Query = scheduleCollection();
     if (query.status) q = q.where("status", "==", query.status);
 
     // Urutkan di kode, bukan orderBy, agar tidak butuh composite index untuk tiap koleksi
@@ -405,22 +420,26 @@ export const scheduleController = {
       .sort((a, b) => b.scheduledAt - a.scheduledAt);
   },
 
-  async getScheduleById({ params, uid, set }: any) {
+  async getScheduleById({ params, set }: any) {
     const doc = await scheduleCollection().doc(params.id).get();
-    if (!doc.exists || doc.data()?.uid !== uid) {
+    if (!doc.exists) {
       set.status = 404;
       return { error: "Schedule tidak ditemukan" };
     }
     return { id: doc.id, ...doc.data() };
   },
 
-  async updateSchedule({ params, uid, body, set }: any) {
+  async updateSchedule({ params, uid, email, body, set }: any) {
     const ref = scheduleCollection().doc(params.id);
     const doc = await ref.get();
 
-    if (!doc.exists || doc.data()?.uid !== uid) {
+    if (!doc.exists) {
       set.status = 404;
       return { error: "Schedule tidak ditemukan" };
+    }
+    if (!canModifySchedule(doc.data() as ScheduleDoc, { uid, email })) {
+      set.status = 403;
+      return { error: "Hanya pembuat jadwal atau Super Admin yang bisa mengubahnya." };
     }
 
     const current = doc.data() as ScheduleDoc;
@@ -429,13 +448,35 @@ export const scheduleController = {
       return { error: "Hanya schedule pending/failed yang bisa diedit" };
     }
 
-    const updates = body as Partial<CreateScheduleInput>;
+    // Kolom identitas pembuat tidak boleh diubah lewat edit (termasuk oleh Super Admin)
+    const {
+      uid: _uid,
+      createdBy: _createdBy,
+      createdByName: _createdByName,
+      createdByPhoto: _createdByPhoto,
+      ...updates
+    } = body as Partial<CreateScheduleInput> & Partial<ScheduleAuthor> & { uid?: string };
 
-    if (
-      updates.mediaKey &&
-      current.mediaKey &&
-      updates.mediaKey !== current.mediaKey
-    ) {
+    const merged = { ...current, ...updates };
+    const invalid = validateScheduleContent(merged);
+    if (invalid) {
+      set.status = 400;
+      return { error: invalid };
+    }
+    if (merged.mediaType === "poll") {
+      updates.poll = normalizePoll(merged.poll!);
+      updates.mediaUrl = null;
+      updates.mediaKey = null;
+    } else {
+      updates.poll = null;
+      if (merged.mediaType === "none") {
+        updates.mediaUrl = null;
+        updates.mediaKey = null;
+      }
+    }
+
+    // File lama dihapus kalau diganti, atau kalau jenis postingan pindah ke teks/polling
+    if (current.mediaKey && updates.mediaKey !== undefined && updates.mediaKey !== current.mediaKey) {
       await deleteFromR2(current.mediaKey).catch(() => {});
     }
 
@@ -456,13 +497,17 @@ export const scheduleController = {
     return { ok: true };
   },
 
-  async cancelSchedule({ params, uid, set }: any) {
+  async cancelSchedule({ params, uid, email, set }: any) {
     const ref = scheduleCollection().doc(params.id);
     const doc = await ref.get();
 
-    if (!doc.exists || doc.data()?.uid !== uid) {
+    if (!doc.exists) {
       set.status = 404;
       return { error: "Schedule tidak ditemukan" };
+    }
+    if (!canModifySchedule(doc.data() as ScheduleDoc, { uid, email })) {
+      set.status = 403;
+      return { error: "Hanya pembuat jadwal atau Super Admin yang bisa mengubahnya." };
     }
 
     const data = doc.data() as ScheduleDoc;
@@ -479,13 +524,17 @@ export const scheduleController = {
     return { ok: true };
   },
 
-  async deleteSchedule({ params, uid, set }: any) {
+  async deleteSchedule({ params, uid, email, set }: any) {
     const ref = scheduleCollection().doc(params.id);
     const doc = await ref.get();
 
-    if (!doc.exists || doc.data()?.uid !== uid) {
+    if (!doc.exists) {
       set.status = 404;
       return { error: "Schedule tidak ditemukan" };
+    }
+    if (!canModifySchedule(doc.data() as ScheduleDoc, { uid, email })) {
+      set.status = 403;
+      return { error: "Hanya pembuat jadwal atau Super Admin yang bisa mengubahnya." };
     }
 
     const data = doc.data() as ScheduleDoc;

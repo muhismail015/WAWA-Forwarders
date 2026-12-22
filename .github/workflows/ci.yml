@@ -1,0 +1,284 @@
+name: CI / Deploy
+
+# dev  -> staging    : versi vX.Y.Z-dev.N, image :staging → wa-gateway-staging, wa-api-staging, dashboard staging
+# main -> production : versi vX.Y.Z,       image :latest  → wa-gateway-prod,    wa-api-prod,    dashboard prod
+#
+# Alur push: changes → check-* → versioning → build-* (push ke GHCR) → deploy-* (Dokploy tarik image) → release (tag + changelog)
+# PR hanya menjalankan check-*. Hanya app yang berubah yang dicek, dibangun, dan di-deploy.
+# Versioning & build memakai reusable workflow Indah-Berbagi-Foundation/ci-workflows.
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read # paths-filter membaca daftar file PR lewat API (repo private)
+
+env:
+  BUN_VERSION: "1.3.3"
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      gateway: ${{ steps.filter.outputs.gateway }}
+      api: ${{ steps.filter.outputs.api }}
+      dashboard: ${{ steps.filter.outputs.dashboard }}
+      any: ${{ steps.filter.outputs.gateway == 'true' || steps.filter.outputs.api == 'true' || steps.filter.outputs.dashboard == 'true' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          # Push: bandingkan dengan commit sebelum push di branch yang sama
+          # (bukan default branch). PR mengabaikan base ini.
+          base: ${{ github.ref }}
+          filters: |
+            shared: &shared
+              - package.json
+              - bun.lock
+              - bunfig.toml
+              - .dockerignore
+              - .github/workflows/ci.yml
+              - .github/scripts/**
+            gateway:
+              - *shared
+              - apps/gateway/**
+            api:
+              - *shared
+              - apps/api/**
+            dashboard:
+              - *shared
+              - apps/dashboard/**
+
+  # ── Cek ────────────────────────────────────────────────────────────────
+
+  check-gateway:
+    needs: changes
+    if: needs.changes.outputs.gateway == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile
+      - run: bun --filter @wawa/gateway typecheck
+      - run: bun --filter @wawa/gateway test
+      - run: bun --filter @wawa/gateway build
+      - name: Docker build (tanpa push)
+        run: docker build -f apps/gateway/Dockerfile -t wawa-gateway:ci .
+      - name: Image memuat better-sqlite3 & tanpa file kredensial
+        run: |
+          docker run --rm wawa-gateway:ci node -e "new (require('better-sqlite3'))(':memory:'); console.log('ok')"
+          docker run --rm wawa-gateway:ci sh -c 'test ! -e src/config/saung-kampung-sawah-gsheet.json && ! ls -a | grep -q "^\.env$\|^\.env\.local$\|^\.env\.prod$"'
+
+  check-api:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bun --filter @wawa/api typecheck
+      - run: bun --filter @wawa/api test
+      - run: bun --filter @wawa/api build
+      - name: Docker build (tanpa push)
+        run: docker build -f apps/api/Dockerfile -t wawa-api:ci .
+      - name: Image memuat dependency
+        run: docker run --rm wawa-api:ci bun -e "await import('elysia'); console.log('ok')"
+
+  check-dashboard:
+    needs: changes
+    if: needs.changes.outputs.dashboard == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile
+      - run: bun --filter @wawa/dashboard typecheck
+      - run: bun --filter @wawa/dashboard lint
+      - run: bun --filter @wawa/dashboard test
+      - name: Build OpenNext (env dummy, hanya cek)
+        env:
+          NEXT_PUBLIC_API_URL: https://example.invalid
+          NEXT_PUBLIC_CHANNELS: '[{"channel_jid":"0@newsletter","name":"CI"}]'
+          NEXT_PUBLIC_FIREBASE_API_KEY: dummy
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: dummy
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: dummy
+          NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: dummy
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: dummy
+          NEXT_PUBLIC_FIREBASE_APP_ID: dummy
+          NEXT_PUBLIC_SITE_URL: https://example.invalid
+        run: bun --filter @wawa/dashboard build:cf
+
+  # ── Versi (hanya push, setelah semua cek yang jalan lolos) ─────────────
+
+  versioning:
+    needs: [changes, check-gateway, check-api, check-dashboard]
+    if: >-
+      always() && github.event_name == 'push' && needs.changes.outputs.any == 'true' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    permissions:
+      contents: read
+    uses: Indah-Berbagi-Foundation/ci-workflows/.github/workflows/versioning.yml@main
+    with:
+      branch: ${{ github.ref_name }}
+    secrets:
+      token: ${{ secrets.GITHUB_TOKEN }}
+
+  # ── Build & push image ke GHCR ─────────────────────────────────────────
+  # Tag: :<versi> (tetap, untuk rollback) + :staging (dev) / :latest (main) yang ditarik Dokploy.
+
+  build-gateway:
+    needs: [changes, versioning]
+    if: always() && needs.versioning.result == 'success' && needs.changes.outputs.gateway == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: Indah-Berbagi-Foundation/ci-workflows/.github/workflows/docker-build-push.yml@main
+    with:
+      ref: ${{ github.sha }}
+      context: .
+      dockerfile: ./apps/gateway/Dockerfile
+      tags: |
+        ghcr.io/${{ github.repository_owner }}/wawa-forwarders-gateway:${{ needs.versioning.outputs.new_tag }}
+        ghcr.io/${{ github.repository_owner }}/wawa-forwarders-gateway:${{ github.ref_name == 'main' && 'latest' || 'staging' }}
+    secrets:
+      token: ${{ secrets.GITHUB_TOKEN }}
+
+  build-api:
+    needs: [changes, versioning]
+    if: always() && needs.versioning.result == 'success' && needs.changes.outputs.api == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: Indah-Berbagi-Foundation/ci-workflows/.github/workflows/docker-build-push.yml@main
+    with:
+      ref: ${{ github.sha }}
+      context: .
+      dockerfile: ./apps/api/Dockerfile
+      tags: |
+        ghcr.io/${{ github.repository_owner }}/wawa-forwarders-api:${{ needs.versioning.outputs.new_tag }}
+        ghcr.io/${{ github.repository_owner }}/wawa-forwarders-api:${{ github.ref_name == 'main' && 'latest' || 'staging' }}
+    secrets:
+      token: ${{ secrets.GITHUB_TOKEN }}
+
+  # ── Deploy ─────────────────────────────────────────────────────────────
+  # Gateway & api: Dokploy (provider Docker) menarik ulang image :staging / :latest.
+  # Secret Dokploy = Repository secrets. dev → *_STAGING_APP_ID, main → *_PROD_APP_ID.
+  # Application ID kosong = deploy dilewati (warning), bukan gagal.
+
+  deploy-gateway:
+    needs: [build-gateway]
+    if: always() && needs.build-gateway.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Trigger Dokploy deploy (wa-gateway-${{ github.ref_name == 'main' && 'prod' || 'staging' }})
+        env:
+          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          APP_ID: ${{ github.ref_name == 'main' && secrets.DOKPLOY_GATEWAY_PROD_APP_ID || secrets.DOKPLOY_GATEWAY_STAGING_APP_ID }}
+        run: bash .github/scripts/dokploy.sh deploy "$APP_ID"
+
+  deploy-api:
+    needs: [build-api]
+    if: always() && needs.build-api.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Trigger Dokploy deploy (wa-api-${{ github.ref_name == 'main' && 'prod' || 'staging' }})
+        env:
+          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          APP_ID: ${{ github.ref_name == 'main' && secrets.DOKPLOY_API_PROD_APP_ID || secrets.DOKPLOY_API_STAGING_APP_ID }}
+        run: bash .github/scripts/dokploy.sh deploy "$APP_ID"
+
+  deploy-dashboard:
+    needs: [changes, versioning]
+    if: always() && needs.versioning.result == 'success' && needs.changes.outputs.dashboard == 'true'
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    env:
+      NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+      NEXT_PUBLIC_FIREBASE_API_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY }}
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
+      NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ vars.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET }}
+      NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
+      NEXT_PUBLIC_FIREBASE_APP_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_APP_ID }}
+      NEXT_PUBLIC_CHANNELS: ${{ vars.NEXT_PUBLIC_CHANNELS }}
+      # URL publik dashboard (og:image, canonical, sitemap). Diisi per GitHub Environment.
+      NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+      # Hanya production yang boleh diindeks mesin pencari
+      NEXT_PUBLIC_ALLOW_INDEXING: ${{ github.ref_name == 'main' && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile
+      - name: Build OpenNext
+        run: bun --filter @wawa/dashboard build:cf
+      - name: Deploy ke Cloudflare Workers
+        working-directory: apps/dashboard
+        # Token hanya di step ini, tidak terlihat oleh install script dependency.
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # Satu worker (wawa-scheduler-dashboard-new):
+        #   main → deploy (versi aktif / production)
+        #   dev  → upload versi + preview alias "staging" (production tidak berubah)
+        #          URL: https://staging-wawa-scheduler-dashboard-new.<subdomain>.workers.dev
+        run: |
+          if [ "${{ github.ref_name }}" = "main" ]; then
+            bunx opennextjs-cloudflare deploy
+          else
+            bunx opennextjs-cloudflare upload --preview-alias staging
+          fi
+
+  # ── Release: tag git + GitHub Release berisi changelog ─────────────────
+  # Dibuat setelah semua deploy yang jalan sukses. dev = pre-release.
+
+  release:
+    needs: [versioning, deploy-gateway, deploy-api, deploy-dashboard]
+    if: >-
+      always() && needs.versioning.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: changelog
+          path: ${{ runner.temp }}/changelog
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.versioning.outputs.new_tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ needs.versioning.outputs.new_tag }}
+          body_path: ${{ runner.temp }}/changelog/changelog.txt
+          prerelease: ${{ github.ref_name != 'main' }}

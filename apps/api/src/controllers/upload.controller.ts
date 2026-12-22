@@ -1,5 +1,11 @@
 import { uploadToR2 } from "../storage/r2.js";
 import { detectMediaType, ALLOWED_MIME } from "../storage/media";
+import { maxBytesFor, normalizeMime } from "../lib/postContent";
+
+const tooLarge = (mime: string, size: number) => {
+  const max = maxBytesFor(mime);
+  return size > max ? `Ukuran file maksimal ${max / 1024 / 1024} MB untuk jenis ini` : null;
+};
 
 export const uploadController = {
   // -------------------------------------------------------------
@@ -13,17 +19,23 @@ export const uploadController = {
       return { error: "File wajib diunggah" };
     }
 
-    if (!ALLOWED_MIME.includes(file.type)) {
+    const mime = normalizeMime(file.type || "");
+    if (!ALLOWED_MIME.includes(mime)) {
       set.status = 400;
-      return { error: "Tipe file tidak didukung" };
+      return { error: `Tipe file tidak didukung (${file.type || "tidak diketahui"})` };
+    }
+    const sizeError = tooLarge(mime, file.size);
+    if (sizeError) {
+      set.status = 400;
+      return { error: sizeError };
     }
 
     try {
       const arrayBuffer = await file.arrayBuffer();
       const buffer = Buffer.from(arrayBuffer);
-      const mediaType = detectMediaType(file.type);
+      const mediaType = detectMediaType(mime);
 
-      const result = await uploadToR2(buffer, file.type, "schedules");
+      const result = await uploadToR2(buffer, mime, "schedules");
 
       return {
         status: "success",
@@ -63,7 +75,7 @@ export const uploadController = {
         response.headers.get("content-type") || "application/octet-stream";
 
       // Bersihkan charset/parameter jika ada (contoh: image/jpeg; charset=utf-8)
-      const cleanMime = mimeType.split(";")[0].trim();
+      const cleanMime = normalizeMime(mimeType);
 
       if (!ALLOWED_MIME.includes(cleanMime)) {
         set.status = 400;
@@ -71,6 +83,11 @@ export const uploadController = {
       }
 
       const arrayBuffer = await response.arrayBuffer();
+      const sizeError = tooLarge(cleanMime, arrayBuffer.byteLength);
+      if (sizeError) {
+        set.status = 400;
+        return { error: sizeError };
+      }
       const buffer = Buffer.from(arrayBuffer);
       const mediaType = detectMediaType(cleanMime);
 

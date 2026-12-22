@@ -1,0 +1,8 @@
+{
+	"mcpServers": {
+		"my-mcp-server-f7303c4e": {
+			"url": "https://baileys.wiki/mcp",
+			"type": "http"
+		}
+	}
+}

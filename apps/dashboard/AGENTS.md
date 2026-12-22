@@ -22,7 +22,7 @@ Dashboard untuk menjadwalkan postingan ke **saluran (channel/newsletter) WhatsAp
 |---|---|---|---|
 | **Dashboard** (repo ini) | `C:\Coding\wawa-dashboard` | Next.js 16, React 19, Tailwind 4, Firebase Auth, deploy ke Cloudflare via OpenNext | UI untuk login, membuat/mengedit jadwal, upload media, kelola whitelist email |
 | **API** | `C:\Coding\WAWA-Forwarder-API` | Bun + Elysia, firebase-admin (Firestore), Cloudflare R2 | Simpan jadwal di Firestore, cron tiap menit yang memanggil Baileys, SSE ke dashboard, upload media ke R2 |
-| **Bot Baileys** | `C:\Coding\WAWA-Forwarder` (bagian WhatsApp di `src/whatsapp`, endpoint di `src/api`) | Node + Express, `baileys` (fork `@itsliaaa/baileys`), SQLite | Socket WhatsApp yang benar-benar mengirim pesan ke saluran. Repo ini juga menjalankan fitur lain (forwarder chat ke grup admin, notifikasi Eduwisata) dan punya `AGENTS.md` sendiri |
+| **Bot Baileys** | `C:\Coding\WAWA-Forwarder` (bagian WhatsApp di `src/whatsapp`, endpoint di `src/api`) | Node + Express, `baileys` resmi ^7.2.4, SQLite | Socket WhatsApp yang benar-benar mengirim pesan ke saluran. Repo ini juga menjalankan fitur lain (forwarder chat ke grup admin, notifikasi Eduwisata) dan punya `AGENTS.md` sendiri |
 
 ### Alur kirim jadwal
 
@@ -52,7 +52,7 @@ Status jadwal: `pending` → `processing` → `posted` | `failed`. Ada juga `can
 bun dev            # next dev, membaca .env.local
 bun run build      # next build --webpack dengan .env.production
 bun run preview    # build OpenNext + preview Cloudflare lokal
-bun run deploy     # build OpenNext + deploy ke Cloudflare (worker: wawa-scheduler-dashboard)
+bun run deploy     # build OpenNext + deploy ke Cloudflare (worker: wawa-scheduler-dashboard-new; normalnya lewat CI)
 bun run lint       # eslint
 ```
 
@@ -72,7 +72,7 @@ src/
       account/page.tsx
   context/AuthContext.tsx        # state user Firebase + cek GET /api/whitelist/check
   lib/firebase.ts                # init Firebase client
-  utils/constants/channels.ts    # daftar saluran tujuan (JID @newsletter + nama), hardcode
+  utils/constants/channels.ts    # daftar saluran tujuan dari env NEXT_PUBLIC_CHANNELS (JSON)
 ```
 
 ### Environment
@@ -88,7 +88,7 @@ src/
 
 - Semua halaman dashboard adalah client component (`"use client"`). Data diambil langsung dari API dengan `fetch` + header `Authorization: Bearer <Firebase ID token>`.
 - `API_BASE_URL` didefinisikan ulang di tiap file. Ikuti pola yang ada kalau menambah halaman.
-- Menambah saluran tujuan cukup lewat [src/utils/constants/channels.ts](src/utils/constants/channels.ts). Akun WhatsApp bot harus berstatus **admin/owner** di saluran tersebut.
+- Saluran tujuan diatur lewat env `NEXT_PUBLIC_CHANNELS` (JSON `[{"channel_jid":"...@newsletter","name":"..."}]`, dibaca saat build), diparse di [src/utils/constants/channels.ts](src/utils/constants/channels.ts). Lokal/staging: hanya channel DEV. Akun WhatsApp bot harus berstatus **admin/owner** di saluran tersebut.
 - SSE memakai `event-source-polyfill` karena perlu header Authorization. Token juga dikirim lewat query `?token=`.
 
 ## Kontrak antar service
@@ -100,16 +100,19 @@ src/
 | `GET /api/info` | Publik, versi API |
 | `GET /api/schedule/stream?token=` | SSE, token diverifikasi manual |
 | `GET/POST /api/schedule`, `GET/PUT/DELETE /api/schedule/:id`, `POST /api/schedule/:id/cancel` | CRUD jadwal. `PUT` hanya untuk status `pending`/`failed` |
-| `POST /api/upload` (multipart `file`), `POST /api/upload/url` | Upload ke R2. MIME yang diizinkan: jpeg, png, webp, mp4. Maks 50 MB |
+| `POST /api/upload` (multipart `file`), `POST /api/upload/url` | Upload ke R2. MIME yang diizinkan: jpeg, png, webp, mp4 (maks 50 MB), audio mp3/m4a/aac/ogg/opus (maks 16 MB, gateway mengubahnya jadi pesan suara Ogg Opus lewat ffmpeg) |
+| `GET /api/stats/:jid?days=`, `POST /api/stats/:jid/snapshot` | Statistik saluran (snapshot harian). Snapshot manual khusus Super Admin |
 | `GET /api/whitelist/check` | Cek apakah email user boleh masuk |
+| `GET /api/wa/status` | Keadaan koneksi WhatsApp bot (badge sidebar, semua user) |
+| `GET /api/wa/session`, `POST /api/wa/session/{pairing,restart,logout}` | Halaman Koneksi WhatsApp, khusus Super Admin. Diteruskan ke gateway `/api/session` |
 | `GET/POST /api/whitelist`, `DELETE /api/whitelist/:id` | Kelola whitelist |
 
-**API → Baileys**: `POST {BAILEYS_API_URL}/api/messages/send` dengan body `{ scheduleId, channelJid, text, mediaUrl, mediaType }`. Baileys membalas `{ status: "success", data }` atau `{ error }` dengan HTTP 4xx/5xx. Endpoint ini tanpa autentikasi dan baru `listen` setelah socket WhatsApp `open` pertama kali.
+**API → Baileys**: `POST {BAILEYS_API_URL}/api/messages/send` dengan body `{ scheduleId, channelJid, text, mediaUrl, mediaType, poll }` (`mediaType`: image, video, audio = pesan suara, poll; `poll`: `{ question, options[], multiple }`). Baileys membalas `{ status: "success", data }` atau `{ error }` dengan HTTP 4xx/5xx. Endpoint ini tanpa autentikasi dan baru `listen` setelah socket WhatsApp `open` pertama kali.
 
 ## Hal yang perlu diwaspadai
 
 - Untuk tujuan `@newsletter`, `sock.sendMessage` di Baileys **tidak menunggu ack server**. Pesan yang ditolak WhatsApp tetap dilaporkan sukses, jadi status `posted` di dashboard belum tentu berarti pesan muncul di saluran. Lihat [design.md](design.md).
-- Dependency `baileys` (`npm:@itsliaaa/baileys@latest`) dan `elysia` (`latest`) tidak di-pin. Install ulang bisa mengubah perilaku.
+- Versi dependency dikunci oleh `bun.lock` di root monorepo (`baileys` resmi ^7.2.4).
 - Mode "Direct URL" di form jadwal menyimpan URL apa adanya. Media diunduh oleh Baileys saat jadwal jalan, tidak lewat R2.
 - Jadwal yang tertahan di `processing` (misalnya API restart saat sedang mengirim) tidak bisa diedit atau dikirim ulang dari dashboard.
 - **API lokal dan production memakai project Firebase yang sama.** Kalau keduanya memakai koleksi `schedules`, cron keduanya berebut jadwal. Set `SCHEDULE_COLLECTION=schedules_dev` di `.env.local` API. Field `processedBy` di dokumen jadwal menunjukkan instance mana yang memprosesnya.

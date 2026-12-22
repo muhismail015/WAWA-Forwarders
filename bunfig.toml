@@ -1,0 +1,3 @@
+[install]
+# Layout node_modules klasik (bukan isolated/symlink): kompatibel dengan OpenNext, Docker, dan Windows.
+linker = "hoisted"

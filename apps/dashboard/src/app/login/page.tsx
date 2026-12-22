@@ -5,6 +5,11 @@ import {
   ALLOWED_DOMAIN,
   type AuthError,
 } from "@/context/AuthContext";
+import { HeroBubbles } from "@/components/HeroBubbles";
+import { LogoLockup } from "@/components/logo";
+import { Credits, PageLoader, Spinner } from "@/components/ui";
+import { outlineButton } from "@/components/buttonStyles";
+import Link from "next/link";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
@@ -45,15 +50,15 @@ function describeAuthError(error: AuthError): { title: string; body: string } {
 }
 
 function BrandMark() {
+  // Lockup mendatar bertile, sama dengan sidebar; versi besar di desktop.
   return (
-    <div className="flex items-center gap-3">
-      <div
-        className="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-lg font-bold text-emerald-800"
-        aria-hidden="true"
-      >
-        W
+    <div className="self-start">
+      <div className="lg:hidden">
+        <LogoLockup layout="landscape" variant="tile" tone="onDark" />
       </div>
-      <span className="text-lg font-bold text-white">WAWA Scheduler</span>
+      <div className="hidden lg:block">
+        <LogoLockup layout="landscape" variant="tile" tone="onDark" size="lg" />
+      </div>
     </div>
   );
 }
@@ -95,53 +100,47 @@ export default function LoginPage() {
 
   if (loading || user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white">
-        <p className="text-sm text-slate-500" role="status">
-          {user ? "Membuka dashboard..." : "Memeriksa sesi login..."}
-        </p>
-      </div>
+      <PageLoader
+        label={user ? "Membuka dashboard..." : "Memeriksa sesi login..."}
+      />
     );
   }
 
   const error = authError ? describeAuthError(authError) : null;
 
   return (
-    <div className="flex min-h-screen flex-col bg-white lg:flex-row">
+    <div className="flex min-h-screen flex-col bg-surface lg:flex-row">
       {/* HERO: header di mobile, setengah layar kiri di desktop */}
-      <aside className="relative isolate flex flex-col justify-between gap-10 overflow-hidden bg-linear-to-br from-emerald-900 via-emerald-700 to-teal-500 px-6 py-8 text-white sm:px-10 lg:min-h-screen lg:w-1/2 lg:p-12">
-        {/* Lingkaran dekoratif */}
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
-          <div className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-teal-300/30 blur-2xl lg:h-112 lg:w-112" />
-          <div className="absolute -bottom-32 -left-20 h-80 w-80 rounded-full bg-emerald-950/40 lg:h-120 lg:w-120" />
-          <div className="absolute right-[12%] bottom-[18%] hidden h-40 w-40 rounded-full border border-white/20 lg:block" />
-          <div className="absolute right-[22%] bottom-[30%] hidden h-16 w-16 rounded-full bg-white/10 lg:block" />
+      <aside className="relative isolate flex flex-col justify-between gap-10 overflow-hidden bg-linear-to-br from-emerald-950 via-emerald-800 to-teal-700 px-6 py-8 text-white sm:px-10 lg:min-h-screen lg:w-1/2 lg:p-12">
+        {/* Cahaya diam di pojok + gelembung chat yang melayang */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-20">
+          <div className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-teal-300/20 blur-2xl lg:h-112 lg:w-112" />
         </div>
+        <HeroBubbles />
 
         <BrandMark />
 
         <div className="max-w-xl">
           <h1 className="text-4xl font-bold leading-[1.1] tracking-tight sm:text-5xl lg:text-6xl">
-            Kabar baik,
+            Tulis sekarang,
             <br />
-            terkirim tepat waktu.
+            tayang nanti.
           </h1>
-          <p className="mt-4 text-base text-emerald-50/80 lg:text-lg">
-            Jadwalkan sekarang, biar WAWA yang mengirimkannya.
+          <p className="mt-4 text-base text-emerald-50/90 lg:text-lg">
+            Penjadwal postingan saluran WhatsApp.
           </p>
         </div>
 
-        <p className="hidden text-xs text-emerald-50/60 lg:block">
-          © {new Date().getFullYear()} Yayasan Indah Berbagi
-        </p>
+        <Credits tone="onDark" className="hidden text-xs text-emerald-50/80 lg:block" />
       </aside>
 
       {/* FORM LOGIN */}
       <main className="flex flex-1 items-start justify-center px-6 py-10 sm:px-10 lg:w-1/2 lg:items-center lg:py-12">
         <div className="w-full max-w-sm">
-          <h2 className="text-2xl font-bold text-slate-900">Masuk</h2>
-          <p className="mt-2 text-sm text-slate-600">
+          <h2 className="text-2xl font-bold text-fg">Masuk</h2>
+          <p className="mt-2 text-sm text-fg-soft">
             Gunakan akun Google{" "}
-            <strong className="font-semibold text-slate-800">
+            <strong className="font-semibold text-fg">
               @{ALLOWED_DOMAIN}
             </strong>{" "}
             yang sudah terdaftar.
@@ -150,20 +149,20 @@ export default function LoginPage() {
           {error && (
             <div
               role="alert"
-              className="mt-6 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm"
+              className="mt-6 rounded-lg border border-rose-200 bg-rose-50 p-4 dark:border-rose-800 dark:bg-rose-950/40 text-sm"
             >
               <div className="flex items-start justify-between gap-3">
-                <p className="font-semibold text-rose-800">{error.title}</p>
+                <p className="font-semibold text-rose-800 dark:text-rose-200">{error.title}</p>
                 <button
                   type="button"
                   onClick={clearAuthError}
                   aria-label="Tutup pesan"
-                  className="text-rose-400 hover:text-rose-700"
+                  className="text-rose-700 hover:text-rose-900 dark:text-rose-300 dark:hover:text-rose-100"
                 >
                   ✕
                 </button>
               </div>
-              <p className="mt-1 text-rose-700">{error.body}</p>
+              <p className="mt-1 text-rose-700 dark:text-rose-300">{error.body}</p>
             </div>
           )}
 
@@ -171,21 +170,25 @@ export default function LoginPage() {
             type="button"
             onClick={loginWithGoogle}
             disabled={signingIn}
-            className="mt-6 flex w-full items-center justify-center gap-3 rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 transition hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-wait disabled:opacity-60"
+            aria-busy={signingIn}
+            className="mt-6 flex w-full items-center justify-center gap-3 rounded-lg border border-line-strong bg-surface px-5 py-3 text-sm font-semibold text-fg transition hover:border-muted hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-wait disabled:bg-surface-muted"
           >
-            <GoogleIcon />
+            {signingIn ? <Spinner className="h-5 w-5 text-muted" /> : <GoogleIcon />}
             {signingIn ? "Memproses login..." : "Masuk dengan Google"}
           </button>
 
-          <p className="mt-6 text-xs leading-relaxed text-slate-500">
+          {/* Mode preview publik (design.md §16 / P26): data contoh, tanpa login */}
+          <Link href="/preview" className={`${outlineButton} mt-3 min-h-11 w-full`}>
+            Preview Dashboard
+          </Link>
+
+          <p className="mt-6 text-xs leading-relaxed text-muted">
             Belum punya akses? Minta admin menambahkan email Anda ke
             whitelist. Akses hanya untuk staf dan pengurus Yayasan Indah
             Berbagi.
           </p>
 
-          <p className="mt-10 text-xs text-slate-400 lg:hidden">
-            © {new Date().getFullYear()} Yayasan Indah Berbagi
-          </p>
+          <Credits className="mt-10 text-xs text-muted lg:hidden" />
         </div>
       </main>
     </div>

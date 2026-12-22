@@ -1,15 +1,18 @@
 {
-  "name": "wawa-dashboard",
+  "name": "@wawa/dashboard",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "bun --env-file=.env.production next build --webpack",
+    "build": "next build --webpack",
     "start": "next start",
-    "preview": "bun --env-file=.env.production opennextjs-cloudflare build && opennextjs-cloudflare preview",
-    "deploy": "bun --env-file=.env.production opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
-    "lint": "eslint"
+    "lint": "eslint",
+    "build:cf": "opennextjs-cloudflare build",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
   },
   "dependencies": {
     "@types/event-source-polyfill": "^1.0.5",
@@ -17,13 +20,17 @@
     "firebase": "^12.16.0",
     "next": "16.2.12",
     "postcss": "^8.5.24",
+    "qrcode": "^1.5.4",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "react-toastify": "^11.2.0",
+    "recharts": "^3.11.3"
   },
   "devDependencies": {
     "@opennextjs/cloudflare": "^1.20.2",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^20",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
