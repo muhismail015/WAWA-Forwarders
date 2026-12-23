@@ -15,6 +15,9 @@ COPY apps/dashboard/package.json apps/dashboard/
 RUN bun install --frozen-lockfile --production --filter @wawa/api
 
 COPY apps/api/ apps/api/
+# Tag rilis dari CI (build_args), ditampilkan di /api/info. Kosong = versi package.json.
+ARG APP_VERSION=""
+ENV APP_VERSION=${APP_VERSION}
 USER bun
 WORKDIR /app/apps/api
 EXPOSE 3000

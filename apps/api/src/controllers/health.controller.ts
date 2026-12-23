@@ -1,11 +1,12 @@
 import apiPackageJson from "../../package.json";
+import { resolveVersion } from "../lib/appVersion";
 import { INSTANCE_ID, SCHEDULE_COLLECTION } from "./schedule.controller";
 
 export const checkVersion = async () => {
   return {
     status: "online",
     name: apiPackageJson.name,
-    version: apiPackageJson.version || "1.0.0",
+    version: resolveVersion(process.env.APP_VERSION, apiPackageJson.version),
     // APP_ENV (staging/production) yang menentukan lingkungan; NODE_ENV hanya mode runtime.
     environment: process.env.APP_ENV || process.env.NODE_ENV || "development",
     instance: INSTANCE_ID,
