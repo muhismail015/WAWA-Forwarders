@@ -66,7 +66,7 @@ Env penting untuk staging:
 - `WA_EXPECTED_NUMBER=6289675534789`: hanya nomor ini yang boleh tertaut ke gateway staging. Nomor lain yang tertaut (lewat QR atau kode pairing dari dashboard) langsung dikeluarkan. Di production isi dengan nomor bot prod.
 - Koneksi juga bisa dikelola dari dashboard: **Pengaturan > Koneksi WhatsApp** (Super Admin), untuk scan QR, minta kode pairing, sambung ulang, atau keluarkan bot. Butuh `GATEWAY_API_TOKEN` terisi; tanpa token, fitur ini ditolak gateway.
 - `DEV_ALLOWED_JIDS`: grup dev, channel "Testing (Dev Only)", dan nomor tester (`62xxx@s.whatsapp.net`, juga `xxx@lid` kalau log blokir menunjukkan LID).
-- `GOOGLE_SA_CREDENTIALS_B64`: **kosongkan**. Spreadsheet eduwisata hanya ada versi production, dan isinya data pelanggan asli.
+- Eduwisata di staging mati secara default (`EDUWISATA_SPREADSHEET_ID` kosong = gateway tidak membaca sheet apa pun). Sheet production berisi data pelanggan asli, jadi **jangan** pakai sheet itu atau key Google production di staging. Untuk menguji: buat salinan sheet berisi data contoh (kolom A:P sama), service account dev yang di-share Viewer ke salinan itu, lalu isi `EDUWISATA_SPREADSHEET_ID` (ID salinan), `GOOGLE_SA_CREDENTIALS_B64` (key dev), `FIREBASE_WEB_*`, dan `EDUWISATA_JID` = grup testing yang ada di `DEV_ALLOWED_JIDS`. Uji: tambah baris di salinan, lalu **Sambungkan ulang** di halaman Koneksi WhatsApp dashboard staging (gateway memeriksa sheet setiap tersambung). Staging tidak butuh domain atau Apps Script. Run pertama hanya mencatat jumlah baris (`eduwisata_state_dev`), jadi baris baru ditambah setelahnya.
 
 ### 3. Dokploy: service `wa-api-staging`
 
@@ -136,9 +136,9 @@ Push image ke GHCR memakai `GITHUB_TOKEN` bawaan, jadi tidak perlu secret tambah
   # Matikan gateway lama dulu (1 nomor = 1 instance). Salin session.db (+ -wal/-shm kalau ada).
   docker volume create wa-gateway-prod-data
   docker run --rm -v wa-gateway-prod-data:/data -v /path/ke/folder-db-lama:/src:ro alpine \
-    sh -c 'cp /src/session.db* /data/ && chown 1000:1000 /data/session.db* && ls -l /data'
+    sh -c 'cp /src/session.db* /data/ && chown -R 1000:1000 /data && ls -lnd /data && ls -ln /data'
   ```
-  Baileys sekarang versi resmi 7.2.4 (sebelumnya fork `@itsliaaa/baileys`). Sesi lama seharusnya tetap terbaca. Kalau muncul `loggedOut` / `badSession`, kosongkan volume lalu login ulang. Whitelist harus diisi lagi dengan `.wladd`.
+  Baileys sekarang versi resmi 7.2.4 (sebelumnya fork `@itsliaaa/baileys`). Sesi lama seharusnya tetap terbaca. Folder `/data` juga harus milik uid 1000 (`chown -R`), bukan hanya filenya: SQLite membuat file journal di folder itu, dan folder milik root membuat gateway crash dengan `SQLITE_READONLY_DIRECTORY`. Kalau muncul `loggedOut` / `badSession`, gateway otomatis menghapus sesi dan kembali ke mode QR; login ulang lewat dashboard (Koneksi WhatsApp). Whitelist tetap ada.
 - Kalau log menampilkan `🛑 Sesi WA dibuka instance lain (440)`, gateway sengaja tidak reconnect. Matikan instance lain yang memakai nomor yang sama, lalu Restart.
 
 ## Dashboard (Cloudflare)
