@@ -49,3 +49,4 @@ bun --filter @wawa/<app> <script>
 - **Gateway hanya boleh jalan tepat 1 instance per environment.** Jangan menjalankan gateway lokal dengan sesi milik staging/prod.
 - **Jangan `git commit`, `git push`, atau force push.** Pemilik repo yang commit. Kalau diminta, sarankan file dan pesan commit dengan format `type(scope): ringkasan` (contoh `feat(gateway): ...`, `fix(api): ...`).
 - Menambah dependency: jalankan `bun install` di root agar `bun.lock` root ikut ter-update. Jangan membuat lockfile per app.
+- **README dua bahasa:** `README.md` (Inggris, default) dan `README.id.md` (Indonesia), di root dan tiap app. Mengubah salah satunya berarti mengubah pasangannya juga di perubahan yang sama, supaya isinya tetap setara.

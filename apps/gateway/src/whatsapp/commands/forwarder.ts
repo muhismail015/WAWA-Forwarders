@@ -1,11 +1,11 @@
 import { CONFIG } from "../../config/index.js";
-import { parseRep } from "../../utils/parseRep.js";
+import { isRepCommand, parseRep } from "../../utils/parseRep.js";
 import moment from "moment";
 import { saveMessage, getMessageById } from "../../database/messages.js";
 import downloadMedia from "../../utils/downloadMediaMessage.js";
 import getContextInfo from "../../utils/getContextInfo.js";
 import { addToQueue, runInQueue } from "../../queue/messageQueue.js";
-import { reportReplyDelivery } from "./replyStatus.js";
+import { markReplyPending, reportReplyDelivery } from "./replyStatus.js";
 import { isWhitelisted } from "../../database/whitelist.js";
 
 export async function forwarder(sock: any, msg: any, text: string) {
@@ -22,7 +22,8 @@ export async function forwarder(sock: any, msg: any, text: string) {
 
   const ignoredCommands = [".dbinfo", ".dbgetall", ".dbclear", ".dbdel"];
 
-  if (!isGroup && ignoredCommands.some((cmd) => text.startsWith(cmd))) {
+  const lowered = text.trim().toLowerCase();
+  if (!isGroup && ignoredCommands.some((cmd) => lowered.startsWith(cmd))) {
     return;
   }
 
@@ -222,7 +223,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
       // Jika yang mengirim pesan di grup itu BUKAN nomor whitelist, langsung abaikan atau beri peringatan
       // console.log(`🚫 Akses ditolak untuk non-whitelist: ${senderNumber}`);
 
-      if (text.startsWith(".rep")) {
+      if (isRepCommand(text)) {
         await sock.sendMessage(jid, { react: { text: "🚫", key: msg.key } });
         await addToQueue(async () => {
           await sock.sendMessage(
@@ -286,8 +287,7 @@ export async function forwarder(sock: any, msg: any, text: string) {
 
   if (!original) {
     const isCommand =
-      text.startsWith(".rep") ||
-      (msg.message?.[adminMessageType]?.caption || "").startsWith(".rep");
+      isRepCommand(text) || isRepCommand(msg.message?.[adminMessageType]?.caption);
 
     if (isCommand) {
       await sock.sendMessage(CONFIG.TARGET_GROUP_JID, {
@@ -307,163 +307,172 @@ export async function forwarder(sock: any, msg: any, text: string) {
     return;
   }
 
+  // ⏳ dulu (unduh media + antrean anti-spam bisa beberapa detik), lalu diganti ✅/❌.
+  await markReplyPending(sock, CONFIG.TARGET_GROUP_JID, msg.key);
+
   let delivery: Promise<void> | undefined;
 
-  switch (adminMessageType) {
-    case "extendedTextMessage":
-    case "conversation":
-      delivery = runInQueue(async () => {
-        await sock.sendMessage(
-          original.user_jid,
-          {
-            text: `${parsed.message}\n\n-${parsed.admin}`,
-            linkPreview: true,
-          },
-          quotedOption,
-        );
-      });
-      break;
-
-    case "imageMessage": {
-      const buffer = await downloadMedia(sock, msg);
-
-      delivery = runInQueue(async () => {
-        await sock.sendMessage(
-          original.user_jid,
-          {
-            image: buffer,
-            caption: `${parsed.message}\n\n-${parsed.admin}`,
-          },
-          quotedOption,
-        );
-      });
-      break;
-    }
-
-    case "videoMessage": {
-      const buffer = await downloadMedia(sock, msg);
-
-      delivery = runInQueue(async () => {
-        await sock.sendMessage(
-          original.user_jid,
-          {
-            video: buffer,
-            caption: `${parsed.message}\n\n-${parsed.admin}`,
-          },
-          quotedOption,
-        );
-      });
-      break;
-    }
-
-    case "audioMessage": {
-      const buffer = await downloadMedia(sock, msg);
-
-      delivery = runInQueue(async () => {
-        await sock.sendMessage(
-          original.user_jid,
-          {
-            audio: buffer,
-            ptt: msg.message.audioMessage.ptt,
-          },
-          quotedOption,
-        );
-      });
-      break;
-    }
-
-    case "messageContextInfo": {
-      const buffer = await downloadMedia(sock, msg);
-
-      delivery = runInQueue(async () => {
-        await sock.sendMessage(original.user_jid, {
-          document: buffer,
-          fileName:
-            msg.message?.documentWithCaptionMessage?.message?.documentMessage
-              ?.fileName,
-          mimetype:
-            msg.message?.documentWithCaptionMessage?.message?.documentMessage
-              ?.mimetype,
-          caption: `${parsed.message}\n\n-${parsed.admin}`,
+  try {
+    switch (adminMessageType) {
+      case "extendedTextMessage":
+      case "conversation":
+        delivery = runInQueue(async () => {
+          await sock.sendMessage(
+            original.user_jid,
+            {
+              text: `${parsed.message}\n\n-${parsed.admin}`,
+              linkPreview: true,
+            },
+            quotedOption,
+          );
         });
-      });
-
-      break;
-    }
-
-    case "documentMessage": {
-      const buffer = await downloadMedia(sock, msg);
-
-      delivery = runInQueue(async () => {
-        await sock.sendMessage(
-          original.user_jid,
-          {
+        break;
+  
+      case "imageMessage": {
+        const buffer = await downloadMedia(sock, msg);
+  
+        delivery = runInQueue(async () => {
+          await sock.sendMessage(
+            original.user_jid,
+            {
+              image: buffer,
+              caption: `${parsed.message}\n\n-${parsed.admin}`,
+            },
+            quotedOption,
+          );
+        });
+        break;
+      }
+  
+      case "videoMessage": {
+        const buffer = await downloadMedia(sock, msg);
+  
+        delivery = runInQueue(async () => {
+          await sock.sendMessage(
+            original.user_jid,
+            {
+              video: buffer,
+              caption: `${parsed.message}\n\n-${parsed.admin}`,
+            },
+            quotedOption,
+          );
+        });
+        break;
+      }
+  
+      case "audioMessage": {
+        const buffer = await downloadMedia(sock, msg);
+  
+        delivery = runInQueue(async () => {
+          await sock.sendMessage(
+            original.user_jid,
+            {
+              audio: buffer,
+              ptt: msg.message.audioMessage.ptt,
+            },
+            quotedOption,
+          );
+        });
+        break;
+      }
+  
+      case "messageContextInfo": {
+        const buffer = await downloadMedia(sock, msg);
+  
+        delivery = runInQueue(async () => {
+          await sock.sendMessage(original.user_jid, {
             document: buffer,
-            fileName: msg.message.documentMessage.fileName,
-            mimetype: msg.message.documentMessage.mimetype,
+            fileName:
+              msg.message?.documentWithCaptionMessage?.message?.documentMessage
+                ?.fileName,
+            mimetype:
+              msg.message?.documentWithCaptionMessage?.message?.documentMessage
+                ?.mimetype,
             caption: `${parsed.message}\n\n-${parsed.admin}`,
-          },
-          quotedOption,
-        );
-      });
-      break;
+          });
+        });
+  
+        break;
+      }
+  
+      case "documentMessage": {
+        const buffer = await downloadMedia(sock, msg);
+  
+        delivery = runInQueue(async () => {
+          await sock.sendMessage(
+            original.user_jid,
+            {
+              document: buffer,
+              fileName: msg.message.documentMessage.fileName,
+              mimetype: msg.message.documentMessage.mimetype,
+              caption: `${parsed.message}\n\n-${parsed.admin}`,
+            },
+            quotedOption,
+          );
+        });
+        break;
+      }
+  
+      case "locationMessage":
+        delivery = runInQueue(async () => {
+          await sock.sendMessage(
+            original.user_jid,
+            {
+              location: {
+                degreesLatitude: msg.message.locationMessage.degreesLatitude,
+  
+                degreesLongitude: msg.message.locationMessage.degreesLongitude,
+              },
+            },
+            quotedOption,
+          );
+        });
+        break;
+  
+      case "contactsArrayMessage":
+        delivery = runInQueue(async () => {
+          await sock.sendMessage(
+            original.user_jid,
+            {
+              contacts: {
+                displayName: msg.message.contactsArrayMessage.displayName,
+  
+                contacts: msg.message.contactsArrayMessage.contacts.map(
+                  (d: any) => ({
+                    vcard: d.vcard,
+                  }),
+                ),
+              },
+            },
+            quotedOption,
+          );
+        });
+        break;
+  
+      case "contactMessage":
+        delivery = runInQueue(async () => {
+          await sock.sendMessage(
+            original.user_jid,
+            {
+              contacts: {
+                displayName: msg.message.contactMessage.displayName,
+  
+                contacts: [
+                  {
+                    vcard: msg.message.contactMessage.vcard,
+                  },
+                ],
+              },
+            },
+            quotedOption,
+          );
+        });
+        break;
     }
-
-    case "locationMessage":
-      delivery = runInQueue(async () => {
-        await sock.sendMessage(
-          original.user_jid,
-          {
-            location: {
-              degreesLatitude: msg.message.locationMessage.degreesLatitude,
-
-              degreesLongitude: msg.message.locationMessage.degreesLongitude,
-            },
-          },
-          quotedOption,
-        );
-      });
-      break;
-
-    case "contactsArrayMessage":
-      delivery = runInQueue(async () => {
-        await sock.sendMessage(
-          original.user_jid,
-          {
-            contacts: {
-              displayName: msg.message.contactsArrayMessage.displayName,
-
-              contacts: msg.message.contactsArrayMessage.contacts.map(
-                (d: any) => ({
-                  vcard: d.vcard,
-                }),
-              ),
-            },
-          },
-          quotedOption,
-        );
-      });
-      break;
-
-    case "contactMessage":
-      delivery = runInQueue(async () => {
-        await sock.sendMessage(
-          original.user_jid,
-          {
-            contacts: {
-              displayName: msg.message.contactMessage.displayName,
-
-              contacts: [
-                {
-                  vcard: msg.message.contactMessage.vcard,
-                },
-              ],
-            },
-          },
-          quotedOption,
-        );
-      });
-      break;
+  } catch (err) {
+    // Mis. unduh media gagal: jangan biarkan ⏳ menggantung, laporkan ❌.
+    console.error("❌ Gagal menyiapkan balasan .rep:", err);
+    delivery = Promise.reject(err);
   }
 
   // ✅ hanya setelah balasan benar-benar terkirim, ❌ kalau gagal. Tidak di-await

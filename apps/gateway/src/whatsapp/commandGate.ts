@@ -17,7 +17,11 @@ export async function handleCommand(
   text: string,
   deps: CommandDeps,
 ): Promise<void> {
-  const command = text.trim().split(" ")[0]?.toLowerCase() ?? "";
+  // Huruf besar/kecil bebas: kata perintah dinormalkan ke huruf kecil sebelum dicari dan
+  // diteruskan, argumennya (nomor, ID, nama) tetap apa adanya.
+  const trimmed = text.trim();
+  const firstWord = trimmed.split(/\s+/)[0] ?? "";
+  const command = firstWord.toLowerCase();
   const run = deps.commands[command];
 
   if (!run) return;
@@ -47,5 +51,5 @@ export async function handleCommand(
     return;
   }
 
-  await run(sock, msg, text);
+  await run(sock, msg, command + trimmed.slice(firstWord.length));
 }

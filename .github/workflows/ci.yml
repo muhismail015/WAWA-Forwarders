@@ -176,6 +176,9 @@ jobs:
       ref: ${{ github.sha }}
       context: .
       dockerfile: ./apps/api/Dockerfile
+      # Versi rilis ditampilkan /api/info (sidebar dashboard), lihat apps/api/src/lib/appVersion.ts
+      build_args: |
+        APP_VERSION=${{ needs.versioning.outputs.new_tag }}
       tags: |
         ghcr.io/${{ github.repository_owner }}/wawa-forwarders-api:${{ needs.versioning.outputs.new_tag }}
         ghcr.io/${{ github.repository_owner }}/wawa-forwarders-api:${{ github.ref_name == 'main' && 'latest' || 'staging' }}

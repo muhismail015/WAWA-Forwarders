@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<h1><img src="src/app/icon.svg" width="32" alt="" align="top"> Dashboard (WAWA Scheduler)</h1>
 
-## Getting Started
+**English** · [Bahasa Indonesia](README.id.md)
 
-First, run the development server:
+<img src="src/app/opengraph-image.png" width="640" alt="WAWA Scheduler: write now, publish later">
+
+Scheduler for WhatsApp channel posts. Next.js 16 on Cloudflare Workers via OpenNext. Google sign-in, whitelisted emails only.
+
+## Pages
+
+| Page | Contents |
+|---|---|
+| Ringkasan (Overview) | Schedule status, send queue, recent activity |
+| Jadwal Postingan (Schedules) | Create and edit posts: text, photo, video, poll, voice note |
+| Statistik (Stats) | Channel followers per day |
+| Whitelist | Emails allowed to sign in |
+| Koneksi WhatsApp (WhatsApp connection) | Bot number status and reconnect (Super Admin) |
+
+The UI is in Indonesian.
+
+## Running
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+bun run dev
+bun run typecheck
+bun run lint
+bun run build:cf   # OpenNext build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Point `.env.local` at the dev or staging API, never the production API.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Env
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Every `NEXT_PUBLIC_*` value is read at build time. In CI it comes from the GitHub Environment `staging` or `production`. See [.env.example](.env.example).
 
-## Learn More
+- `NEXT_PUBLIC_API_URL`: API base URL.
+- `NEXT_PUBLIC_CHANNELS`: target channels, JSON `[{"channel_jid":"...@newsletter","name":"..."}]`.
+- `NEXT_PUBLIC_FIREBASE_*`: Firebase Auth config.
 
-To learn more about Next.js, take a look at the following resources:
+## Deploy
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+CI only, to the `wawa-scheduler-dashboard-new` worker: `dev` becomes the `staging` preview, `main` goes to production. Never run `bun run deploy` locally.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Code guide (Indonesian): [AGENTS.md](AGENTS.md). UI change proposals go in [design.md](design.md).

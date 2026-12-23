@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applyTextEdit, toggleInline, toggleLines } from "./waEditor";
+import { applyTextEdit, continueList, toggleInline, toggleLines } from "./waEditor";
 
 // Hasil akhir teks + pilihan setelah edit diterapkan
 const run = (value: string, start: number, end: number, edit: ReturnType<typeof toggleInline>) => {
@@ -63,5 +63,47 @@ describe("toggleLines", () => {
   test("pilihan yang berakhir di awal baris tidak ikut mengubah baris itu", () => {
     const v = "a\nb";
     expect(applyTextEdit(v, toggleLines(v, 0, 2, "quote"))).toBe("> a\nb");
+  });
+});
+
+describe("toggleLines melanjutkan nomor", () => {
+  test("baris di bawah item bernomor melanjutkan nomornya, bukan mulai dari 1", () => {
+    const v = "1. satu\n2. dua\ntiga";
+    expect(applyTextEdit(v, toggleLines(v, v.length, v.length, "number"))).toBe("1. satu\n2. dua\n3. tiga");
+  });
+});
+
+describe("continueList (Enter di daftar)", () => {
+  const enter = (v: string, pos = v.length) => {
+    const edit = continueList(v, pos, pos);
+    return edit && { value: applyTextEdit(v, edit), caret: edit.selStart };
+  };
+
+  test("nomor berikutnya otomatis, kursor setelah penanda", () => {
+    expect(enter("1. satu")).toEqual({ value: "1. satu\n2. ", caret: 11 });
+  });
+
+  test("strip dan kutipan ikut berlanjut", () => {
+    expect(enter("- mukena")?.value).toBe("- mukena\n- ");
+    expect(enter("> kutipan")?.value).toBe("> kutipan\n> ");
+  });
+
+  test("Enter di item kosong keluar dari daftar", () => {
+    expect(enter("1. satu\n2. ")).toEqual({ value: "1. satu\n", caret: 8 });
+    expect(enter("- a\n- ")?.value).toBe("- a\n");
+  });
+
+  test("menyisip di tengah daftar menggeser nomor di bawahnya", () => {
+    const v = "1. a\n2. b\n3. c";
+    expect(enter(v, 4)?.value).toBe("1. a\n2. \n3. b\n4. c");
+  });
+
+  test("teks setelah kursor pindah ke item baru", () => {
+    expect(enter("- ab", 3)?.value).toBe("- a\n- b");
+  });
+
+  test("baris biasa atau kursor di dalam penanda: Enter biasa (null)", () => {
+    expect(continueList("halo", 4, 4)).toBeNull();
+    expect(continueList("1. a", 1, 1)).toBeNull();
   });
 });

@@ -53,14 +53,10 @@ const MAX_FILE_SIZE: Record<FileMediaType, number> = {
   video: 50 * 1024 * 1024,
   audio: 16 * 1024 * 1024,
 };
-const MEDIA_COPY: Record<FileMediaType, { noun: string; formats: string; placeholder: string }> = {
-  image: { noun: "gambar", formats: "JPG, PNG, WEBP", placeholder: "https://contoh.com/gambar.jpg" },
-  video: { noun: "video", formats: "MP4", placeholder: "https://contoh.com/video.mp4" },
-  audio: {
-    noun: "audio",
-    formats: "MP3, M4A, OGG, AAC (dikirim sebagai pesan suara)",
-    placeholder: "https://contoh.com/kajian.mp3",
-  },
+const MEDIA_COPY: Record<FileMediaType, { noun: string; formats: string }> = {
+  image: { noun: "gambar", formats: "JPG, PNG, WEBP" },
+  video: { noun: "video", formats: "MP4" },
+  audio: { noun: "audio", formats: "MP3, M4A, OGG, AAC (dikirim sebagai pesan suara)" },
 };
 // Batas caption media di WhatsApp
 const CAPTION_LIMIT = 1024;
@@ -131,7 +127,6 @@ export default function SchedulePage() {
   const [channelJid, setChannelJid] = useState(channels[0]?.channel_jid ?? "");
   const [text, setText] = useState("");
   const [mediaType, setMediaType] = useState<MediaType>("none");
-  const [uploadSource, setUploadSource] = useState<"file" | "url">("file");
   const [mediaUrl, setMediaUrl] = useState("");
   const [mediaKey, setMediaKey] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -210,7 +205,6 @@ export default function SchedulePage() {
     setText("");
     setScheduledDate("");
     setMediaType("none");
-    setUploadSource("file");
     setPoll(emptyPoll());
     setPollError(null);
     clearMedia();
@@ -411,7 +405,6 @@ export default function SchedulePage() {
     setMediaKey(item.mediaKey || "");
     setPoll(item.poll ? { ...item.poll, options: [...item.poll.options] } : emptyPoll());
     setPollError(null);
-    setUploadSource(item.mediaUrl && !item.mediaKey ? "url" : "file");
     setScheduledDate(toLocalInputValue(new Date(item.scheduledAt)));
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
@@ -439,15 +432,11 @@ export default function SchedulePage() {
   };
 
   // Media yang sudah ada di R2 (saat edit), ditampilkan sebagai preview
-  // Pesan suara hanya dari file (tanpa tab "Dari URL"). Jadwal suara lama yang memakai link
-  // tetap ditampilkan sebagai media tersimpan; link-nya disalin ke server saat disimpan ulang.
-  const urlAllowed = mediaType !== "audio";
-  const mediaSource = urlAllowed ? uploadSource : "file";
-  const storedMediaUrl = mediaUrl && (mediaKey || !urlAllowed) ? mediaUrl : null;
+  // Media hanya dari upload file (tab "Dari URL" dihapus, design.md P32). Jadwal lama yang memakai
+  // link tetap ditampilkan sebagai media tersimpan; link-nya disalin ke server saat disimpan ulang.
+  const storedMediaUrl = mediaUrl || null;
   const previewUrl = filePreviewUrl || storedMediaUrl;
-  // Pratinjau HP juga menampilkan URL yang baru diketik (mode "Dari URL"), asal berbentuk link http(s)
-  const typedUrl = mediaSource === "url" && /^https?:\/\/\S+$/.test(mediaUrl.trim()) ? mediaUrl.trim() : null;
-  const phoneMediaUrl = isFileMedia(mediaType) ? (previewUrl ?? typedUrl) : null;
+  const phoneMediaUrl = isFileMedia(mediaType) ? previewUrl : null;
   const scheduledTs = scheduledDate ? new Date(scheduledDate).getTime() : null;
   const relativeHint =
     scheduledTs !== null ? describeRelative(scheduledTs, now) : null;
@@ -641,111 +630,41 @@ export default function SchedulePage() {
                     </div>
                   </div>
                 ) : (
-                  <>
-                    {urlAllowed && (
-                    <div
-                      role="tablist"
-                      className="flex items-center gap-4 border-b border-line"
-                    >
-                      {(
-                        [
-                          ["file", "Upload file"],
-                          ["url", "Dari URL"],
-                        ] as const
-                      ).map(([source, label]) => (
-                        <button
-                          key={source}
-                          type="button"
-                          role="tab"
-                          aria-selected={uploadSource === source}
-                          onClick={() => {
-                            setUploadSource(source);
-                            setMediaError(null);
-                          }}
-                          className={`-mb-px border-b-2 pb-2 text-sm font-medium transition ${
-                            uploadSource === source
-                              ? "border-emerald-600 text-accent-fg"
-                              : "border-transparent text-muted hover:text-fg-soft"
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    )}
-
-                    {mediaSource === "file" ? (
-                      <label
-                        key="file-source"
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          setIsDragging(true);
-                        }}
-                        onDragLeave={() => setIsDragging(false)}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          setIsDragging(false);
-                          pickFile(e.dataTransfer.files?.[0]);
-                        }}
-                        className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-4 py-8 text-center transition ${
-                          isDragging
-                            ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40"
-                            : "border-line-strong bg-surface hover:border-emerald-400 dark:hover:border-emerald-700"
-                        }`}
-                      >
-                        <span className="text-sm font-medium text-fg-soft">
-                          Tarik file ke sini atau{" "}
-                          <span className="text-accent-fg underline">
-                            pilih file
-                          </span>
-                        </span>
-                        <span className="mt-1 text-xs text-muted">
-                          {MEDIA_COPY[mediaType].formats} · maks{" "}
-                          {formatSize(MAX_FILE_SIZE[mediaType])}
-                        </span>
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          className="sr-only"
-                          accept={ALLOWED_MIME[mediaType].join(",")}
-                          onChange={(e) => pickFile(e.target.files?.[0])}
-                        />
-                      </label>
-                    ) : (
-                      <div key="url-source" className="space-y-2">
-                        <div className="flex gap-2">
-                          <input
-                            type="url"
-                            aria-label="URL media"
-                            placeholder={MEDIA_COPY[mediaType].placeholder}
-                            value={mediaUrl}
-                            onChange={(e) => {
-                              setMediaUrl(e.target.value);
-                              setMediaKey("");
-                              setMediaError(null);
-                            }}
-                            className={inputClass}
-                          />
-                          {mediaUrl && (
-                            <button
-                              type="button"
-                              onClick={clearMedia}
-                              aria-label="Kosongkan URL"
-                              className="rounded-lg border border-line-strong bg-surface px-3 text-muted hover:text-rose-700 dark:hover:text-rose-200"
-                            >
-                              <CloseIcon className="h-4 w-4" />
-                            </button>
-                          )}
-                        </div>
-                        <p className="text-xs text-muted">
-                          Harus link langsung ke file{" "}
-                          {MEDIA_COPY[mediaType].noun}, bukan
-                          halaman web. Media disalin ke server saat jadwal
-                          disimpan.
-                        </p>
-                      </div>
-                    )}
-                  </>
+                  <label
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragging(true);
+                    }}
+                    onDragLeave={() => setIsDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                      pickFile(e.dataTransfer.files?.[0]);
+                    }}
+                    className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-4 py-8 text-center transition ${
+                      isDragging
+                        ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40"
+                        : "border-line-strong bg-surface hover:border-emerald-400 dark:hover:border-emerald-700"
+                    }`}
+                  >
+                    <span className="text-sm font-medium text-fg-soft">
+                      Tarik file ke sini atau{" "}
+                      <span className="text-accent-fg underline">
+                        pilih file
+                      </span>
+                    </span>
+                    <span className="mt-1 text-xs text-muted">
+                      {MEDIA_COPY[mediaType].formats} · maks{" "}
+                      {formatSize(MAX_FILE_SIZE[mediaType])}
+                    </span>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      className="sr-only"
+                      accept={ALLOWED_MIME[mediaType].join(",")}
+                      onChange={(e) => pickFile(e.target.files?.[0])}
+                    />
+                  </label>
                 )}
 
                 {mediaError && (

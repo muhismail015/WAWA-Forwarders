@@ -69,3 +69,19 @@ test("bukan perintah atau pesan dari bot sendiri → diabaikan", async () => {
   assert.deepEqual(sent, []);
   assert.deepEqual(ran, []);
 });
+
+test("huruf besar/kecil bebas: kata perintah diteruskan dalam huruf kecil, argumen tetap", async () => {
+  const got: string[] = [];
+  const { sock, deps } = setup({ whitelisted: true });
+  deps.commands = {
+    ".dbinfo": async (_s: any, _m: any, text: string) => {
+      got.push(text);
+    },
+    ".wladd": async (_s: any, _m: any, text: string) => {
+      got.push(text);
+    },
+  };
+  await handleCommand(sock, msgFrom(ADMIN_GROUP), ".DBINFO", deps);
+  await handleCommand(sock, msgFrom(ADMIN_GROUP), "  .WlAdd 62812 Nama", deps);
+  assert.deepEqual(got, [".dbinfo", ".wladd 62812 Nama"]);
+});
