@@ -45,13 +45,14 @@ Dibaca di [src/config/index.ts](src/config/index.ts) lewat `dotenv` dan juga `--
 |---|---|
 | `GROUP_JID` | Grup admin, tujuan forward dan sumber perintah `.rep` / `.db*` / `.wl*` |
 | `CHANNEL_JID` | Channel (newsletter); saat ini tidak dipakai di logika utama |
-| `EDUWISATA_JID` | Tujuan notifikasi reservasi Eduwisata |
+| `EDUWISATA_JID` | Tujuan notifikasi reservasi Eduwisata. Di luar production wajib ada di `DEV_ALLOWED_JIDS`, kalau tidak eduwisata non-aktif (sheet tidak dibaca) |
 | `PORT` | Port Express API |
 | `SUPER_ADMIN_NUM` | Nomor super admin (format `628xx`, pisahkan dengan koma). Selalu lolos whitelist, tidak disimpan di DB, tidak bisa dihapus lewat `.wldel` |
 | `WHITELISTED_NUM` | Hanya dipakai oleh kode migrasi yang sedang dikomentari |
 | `APP_ENV` / `DEV_ALLOWED_JIDS` | Selain `production`, kirim hanya ke JID di allowlist ([src/whatsapp/sendGuard.ts](src/whatsapp/sendGuard.ts)) |
 | `DATA_DIR` | Folder `session.db` (default `data`, Docker `/data`) |
 | `GOOGLE_SA_CREDENTIALS_B64` | JSON service account Google Sheets, base64 |
+| `EDUWISATA_SPREADSHEET_ID` | ID sheet reservasi. Kosong: production memakai sheet production, selain production eduwisata mati ([src/config/eduwisataSheet.ts](src/config/eduwisataSheet.ts)) |
 | `FIREBASE_WEB_*` | Config Firebase web (Firestore) |
 
 Daftar lengkap ada di [.env.example](.env.example). File `.env*` di-gitignore. Jangan pernah commit isinya.
@@ -80,6 +81,7 @@ src/
       forwarder.ts        # forward private->grup dan balas .rep grup->private
       db*.ts              # .dbinfo .dbgetall .dbdel .dbclear
       whitelist.ts        # .wladd .wldel .wllist
+      help.ts             # .cmd / .help: daftar perintah (perintah baru wajib ditambahkan di sini)
     automations/
       eduwisata.ts        # baca GSheet, kirim baris baru, update Firestore
     types.ts              # kosong
@@ -105,7 +107,7 @@ data/session.db           # SQLite runtime (gitignored)
 **Forward dan reply** ([src/whatsapp/commands/forwarder.ts](src/whatsapp/commands/forwarder.ts)):
 - Private → grup: per tipe pesan (text, image, video, audio, document, contact, location) dikirim lewat `addToQueue`, lalu ID pesan terkirim disimpan ke `wa_messages` bersama `user_jid` dan `raw_msg` asli.
 - Grup → private: admin me-reply pesan terusan, `stanzaId` dicari di `wa_messages`, lalu balasan dikirim ke `user_jid` dengan mengutip `raw_msg`. Bot memberi react ✅/❌/🚫 di grup.
-- Format perintah di-parse oleh [src/utils/parseRep.ts](src/utils/parseRep.ts): `.rep <pesan>` dengan suffix opsional `&Nama&` (default `admin`).
+- Format perintah di-parse oleh [src/utils/parseRep.ts](src/utils/parseRep.ts): `.rep <pesan>` dengan suffix opsional `&Nama&` (default `admin`). Huruf besar/kecil bebas untuk semua perintah (`.REP`, `.DbInfo`): `commandGate` menormalkan kata perintah, `.rep` dikenali lewat `isRepCommand`. Status `.rep`: ⏳ saat diproses, lalu ✅/❌.
 
 **Eduwisata** ([src/whatsapp/automations/eduwisata.ts](src/whatsapp/automations/eduwisata.ts)):
 - Dipicu oleh `POST /api/webhook/sheets` dan sekali setiap koneksi `open`.

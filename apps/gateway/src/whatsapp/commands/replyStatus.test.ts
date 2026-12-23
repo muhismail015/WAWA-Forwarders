@@ -2,7 +2,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { configureQueueDelay } from "../../queue/messageQueue.js";
 import { BlockedJidError } from "../sendGuard.js";
-import { reportReplyDelivery } from "./replyStatus.js";
+import { markReplyPending, reportReplyDelivery } from "./replyStatus.js";
 
 const GROUP = "123@g.us";
 const KEY = { id: "ADMIN1", remoteJid: GROUP };
@@ -55,4 +55,19 @@ test("react gagal pun tidak melempar error", async () => {
     },
   };
   await reportReplyDelivery(sock, GROUP, KEY, Promise.resolve());
+});
+
+test("sebelum dikirim → react ⏳ di pesan admin", async () => {
+  const sock = fakeSock();
+  await markReplyPending(sock, GROUP, KEY);
+  assert.deepEqual(sock.calls, [{ jid: GROUP, content: { react: { text: "⏳", key: KEY } } }]);
+});
+
+test("react ⏳ gagal → tidak melempar error", async () => {
+  const sock = {
+    sendMessage: async () => {
+      throw new Error("socket tutup");
+    },
+  };
+  await assert.doesNotReject(markReplyPending(sock, GROUP, KEY));
 });

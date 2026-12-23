@@ -2,6 +2,22 @@ import { runInQueue } from "../../queue/messageQueue.js";
 import { BlockedJidError } from "../sendGuard.js";
 
 /**
+ * Tanda ⏳ di pesan admin selama balasan `.rep` diproses (unduh media + antrean kirim).
+ * Nanti diganti ✅/❌ oleh reportReplyDelivery (react baru menimpa react lama). Tidak melempar error.
+ */
+export async function markReplyPending(
+  sock: any,
+  groupJid: string | undefined,
+  msgKey: any,
+): Promise<void> {
+  try {
+    await sock.sendMessage(groupJid, { react: { text: "⏳", key: msgKey } });
+  } catch (err) {
+    console.error("⚠️ Gagal memberi tanda ⏳ di grup:", err);
+  }
+}
+
+/**
  * Tunggu hasil kirim balasan `.rep` ke pengirim asli, lalu beri tanda di grup admin:
  * ✅ kalau terkirim, ❌ + keterangan kalau gagal atau tipe pesan tidak didukung.
  * Tidak pernah melempar error (dipanggil tanpa await dari forwarder).

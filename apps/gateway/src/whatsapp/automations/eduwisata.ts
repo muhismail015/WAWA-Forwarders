@@ -4,16 +4,41 @@ import {
   getLastProcessedRow,
   setLastProcessedRow,
 } from "../../services/firebaseService.js";
+import {
+  eduwisataTargetProblem,
+  resolveEduwisataSpreadsheetId,
+} from "../../config/eduwisataSheet.js";
+import { parseAllowedJids } from "../sendGuard.js";
 
-const SPREADSHEET_ID = "1Ujmt38PkFGqUtK5cPXnpc8ZEjqEJ_IdOr7fFeQ_u3tw";
+const SPREADSHEET_ID = resolveEduwisataSpreadsheetId(
+  process.env.APP_ENV,
+  process.env.EDUWISATA_SPREADSHEET_ID,
+);
 const SHEET_RANGE = "Sheet1!A:P";
+const TARGET_PROBLEM = eduwisataTargetProblem(
+  process.env.APP_ENV,
+  CONFIG.TARGET_EDUWISATA_JID,
+  parseAllowedJids(process.env.DEV_ALLOWED_JIDS),
+);
 
 let isProcessing = false;
 
 /**
- * Fungsi ini HANYA dipanggil ketika ada trigger HTTP / Webhook masuk
+ * Dipanggil oleh webhook Google Sheets (POST /api/webhook/sheets) dan sekali setiap koneksi WA open
  */
 export async function checkAndSendEduwisata(sock: any) {
+  if (!SPREADSHEET_ID) {
+    console.log(
+      "ℹ️ Eduwisata non-aktif: EDUWISATA_SPREADSHEET_ID kosong (di luar production tidak membaca sheet pelanggan asli).",
+    );
+    return;
+  }
+
+  if (TARGET_PROBLEM) {
+    console.warn(`⚠️ Eduwisata non-aktif: ${TARGET_PROBLEM}. Sheet tidak dibaca.`);
+    return;
+  }
+
   if (isProcessing) {
     console.log("⏳ Proses sebelumnya masih berjalan, mengabaikan trigger...");
     return;
@@ -87,7 +112,7 @@ export async function checkAndSendEduwisata(sock: any) {
           `*ID Submission:* ${submissionId}\n` +
           `*ID Respondent:* ${respondentId}\n` +
           `*Waktu Submit:* ${submittedAt}\n\n` +
-          `_Ini adalah Pesan otomatis dari Sistem, yang mendeteksi perubahan pada form reservasi Eduwisata dari https://tally.so/r/kd4ElJ_ atau https://bit.ly/daftar-eduwisatajabon. Cek data manual di Google Sheet: https://docs.google.com/spreadsheets/d/1Ujmt38PkFGqUtK5cPXnpc8ZEjqEJ_IdOr7fFeQ_u3tw/edit#gid=0_`;
+          `_Ini adalah Pesan otomatis dari Sistem, yang mendeteksi perubahan pada form reservasi Eduwisata dari https://tally.so/r/kd4ElJ_ atau https://bit.ly/daftar-eduwisatajabon. Cek data manual di Google Sheet: https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/edit#gid=0_`;
 
         await sock.sendMessage(CONFIG.TARGET_EDUWISATA_JID, { text: message });
         console.log(
