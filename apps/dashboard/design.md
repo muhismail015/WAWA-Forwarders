@@ -1083,3 +1083,10 @@ dan dicoba lagi otomatis". 440: peringatan   banner error + tombol Coba lagi
 ## 21. P31: Tombol ciutkan sidebar pindah ke topbar (2026-12-23, diminta langsung)
 
 Tombol "Ciutkan sidebar" di bawah menu dipindah ke kiri topbar (desktop saja; mobile tetap memakai tombol menu). Ikonnya berganti mengikuti keadaan: panel dengan panah ke kiri saat sidebar terbuka, panah ke kanan saat diciutkan. Ikon dipilih lewat CSS dari `html[data-sidebar]` (kelas `sidebar-expanded-only` / `sidebar-collapsed-only`), jadi langsung benar sejak render pertama tanpa berkedip. Tombol punya `aria-expanded`, `aria-controls="sidebar-utama"`, dan label "Ciutkan sidebar" / "Buka sidebar". Klik di area kosong sidebar yang diciutkan tetap membukanya. File: `components/DashboardShell.tsx`, `components/icons.tsx` (`PanelLeftCloseIcon`, `PanelLeftOpenIcon`).
+
+## 22. P32: Media hanya dari upload file, dan daftar otomatis di kotak teks (2026-12-23, diminta langsung)
+
+- **Tab "Dari URL" dihapus** untuk foto dan video (pesan suara sudah lebih dulu). Media hanya dari upload file. Jadwal lama yang memakai link tetap tampil sebagai media tersimpan, dan link-nya disalin ke server saat disimpan ulang (alur `/api/upload/url` yang sudah ada). File: `app/dashboard/schedule/page.tsx`.
+- **Enter di daftar membuat item berikutnya:** `1. ` lalu Enter menjadi `2. `, `- ` menjadi `- `, `> ` menjadi `> `. Menyisip di tengah daftar bernomor menggeser nomor di bawahnya. Enter di item kosong keluar dari daftar. Shift+Enter tetap baris baru biasa. Tidak aktif saat mengetik dengan IME.
+- **Tombol "Daftar nomor" melanjutkan nomor** dari item bernomor tepat di atasnya, bukan selalu mulai dari 1.
+- Logika di `lib/waEditor.ts` (`continueList`, `toggleLines`) dengan tes di `lib/waEditor.test.ts`; Enter ditangani di `components/schedule/WaFormatToolbar.tsx` (`handleFormatShortcut`).

@@ -73,7 +73,12 @@ export function toggleLines(value: string, start: number, end: number, kind: Lin
   const filled = lines.filter((l) => l.trim());
   const removing = filled.length > 0 && filled.every((l) => PREFIX_RE[kind].test(l));
 
+  // Lanjutkan nomor dari item bernomor tepat di atasnya (bukan selalu mulai dari 1)
   let counter = 0;
+  if (kind === "number" && !removing && lineStart > 0) {
+    const prevLine = value.slice(value.lastIndexOf("\n", lineStart - 2) + 1, lineStart - 1);
+    counter = Number(/^(\d+)\. /.exec(prevLine)?.[1] ?? 0);
+  }
   const insert = lines
     .map((line) => {
       if (removing) return line.replace(PREFIX_RE[kind], "");
@@ -94,4 +99,47 @@ export function toggleLines(value: string, start: number, end: number, kind: Lin
     selStart: caretOnly ? endPos : lineStart,
     selEnd: endPos,
   };
+}
+
+const NUMBER_RE = /^(\d+)\. /;
+const LIST_PREFIX_RE = /^(\d+\. |[-*] |> ?)/;
+
+/**
+ * Enter di dalam daftar: buat item berikutnya ("2. ", "- ", "> ") dan geser nomor di bawahnya.
+ * Enter di item kosong keluar dari daftar. null = bukan daftar, biarkan Enter biasa.
+ */
+export function continueList(value: string, start: number, end: number): TextEdit | null {
+  const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+  const nl = value.indexOf("\n", start);
+  const lineEnd = nl === -1 ? value.length : nl;
+  const line = value.slice(lineStart, lineEnd);
+  const prefix = LIST_PREFIX_RE.exec(line)?.[0];
+  if (!prefix || start < lineStart + prefix.length) return null;
+
+  if (start === end && !line.slice(prefix.length).trim()) {
+    return { from: lineStart, to: lineEnd, insert: "", selStart: lineStart, selEnd: lineStart };
+  }
+
+  const num = NUMBER_RE.exec(prefix);
+  const next = num ? `${Number(num[1]) + 1}. ` : prefix.startsWith(">") ? "> " : prefix;
+  const endNl = value.indexOf("\n", end);
+  let to = endNl === -1 ? value.length : endNl;
+  let insert = "\n" + next + value.slice(end, to);
+
+  if (num) {
+    let n = Number(num[1]) + 2;
+    while (value[to] === "\n") {
+      const after = value.indexOf("\n", to + 1);
+      const lineAfterEnd = after === -1 ? value.length : after;
+      const following = value.slice(to + 1, lineAfterEnd);
+      const m = NUMBER_RE.exec(following);
+      if (!m) break;
+      insert += `\n${n}. ` + following.slice(m[0].length);
+      n += 1;
+      to = lineAfterEnd;
+    }
+  }
+
+  const caret = start + 1 + next.length;
+  return { from: start, to, insert, selStart: caret, selEnd: caret };
 }

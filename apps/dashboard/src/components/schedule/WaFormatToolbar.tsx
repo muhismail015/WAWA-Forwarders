@@ -1,7 +1,7 @@
 "use client";
 
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
-import { toggleInline, toggleLines, type InlineMark, type LineKind, type TextEdit } from "@/lib/waEditor";
+import { continueList, toggleInline, toggleLines, type InlineMark, type LineKind, type TextEdit } from "@/lib/waEditor";
 
 // Toolbar format WhatsApp di atas kotak teks (design.md §19 / P29). Yang tersimpan tetap teks
 // dengan penanda WhatsApp (*tebal*, _miring_, "- " ...); tampilannya terlihat di pratinjau HP.
@@ -64,8 +64,19 @@ function run(el: HTMLTextAreaElement | null, action: Action) {
   applyToTextarea(el, action.kind === "inline" ? toggleInline(value, s, e, action.mark) : toggleLines(value, s, e, action.line));
 }
 
-// Ctrl/Cmd+B dan Ctrl/Cmd+I di kotak teks
+// Ctrl/Cmd+B dan Ctrl/Cmd+I di kotak teks. Enter di daftar membuat item berikutnya
+// ("2. ", "- ", "> "); Shift+Enter tetap baris baru biasa.
 export function handleFormatShortcut(event: KeyboardEvent<HTMLTextAreaElement>) {
+  const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+  if (event.key === "Enter" && plain && !event.nativeEvent.isComposing) {
+    const el = event.currentTarget;
+    const edit = continueList(el.value, el.selectionStart, el.selectionEnd);
+    if (edit) {
+      event.preventDefault();
+      applyToTextarea(el, edit);
+    }
+    return;
+  }
   if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
   const key = event.key.toLowerCase();
   const action = ACTIONS.flat().find((a) => a.kind === "inline" && a.shortcut?.toLowerCase() === key);
